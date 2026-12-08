@@ -26,7 +26,8 @@
 static char fmtp[256];
 
 uint32_t mdt_opus_complexity = 10;
-opus_int32 mdt_opus_application = OPUS_APPLICATION_AUDIO;
+opus_int32 mdt_opus_application = OPUS_APPLICATION_VOIP;
+opus_int32 mdt_opus_signal = OPUS_SIGNAL_VOICE;
 opus_int32 mdt_opus_dtx = 0;   /* our own DTX switch (opus_enc.c) */
 
 
@@ -54,7 +55,8 @@ static struct mdt_aucodec opus = {
  * stereo: send and ask for stereo, or mono both ways — a mono microphone
  * coded as stereo is the same voice twice at twice the bitrate.
  * expected_loss: the encoder's FEC sizing; 0 leaves it to adapt.c. */
-int mdt_opus_init(const medut_opus_config_t *cfg, uint32_t expected_loss)
+int mdt_opus_init(const medut_opus_config_t *cfg, uint32_t expected_loss,
+		   medut_opus_application_t application)
 {
 	char *p = fmtp;
 	size_t left = sizeof(fmtp);
@@ -67,7 +69,21 @@ int mdt_opus_init(const medut_opus_config_t *cfg, uint32_t expected_loss)
 	opus.fmtp              = fmtp;
 	opus.fmtp_ench         = NULL;
 	mdt_opus_complexity   = 10;
-	mdt_opus_application  = OPUS_APPLICATION_AUDIO;
+	switch (application) {
+	case MEDUT_OPUS_APP_AUDIO:
+		mdt_opus_application = OPUS_APPLICATION_AUDIO;
+		mdt_opus_signal      = OPUS_AUTO;
+		break;
+	case MEDUT_OPUS_APP_RESTRICTED_LOWDELAY:
+		mdt_opus_application = OPUS_APPLICATION_RESTRICTED_LOWDELAY;
+		mdt_opus_signal      = OPUS_AUTO;
+		break;
+	case MEDUT_OPUS_APP_VOIP:
+	default:
+		mdt_opus_application = OPUS_APPLICATION_VOIP;
+		mdt_opus_signal      = OPUS_SIGNAL_VOICE;
+		break;
+	}
 	mdt_opus_dtx          = cfg->dtx;
 	g_mdt_opus_loss       = expected_loss > 100 ? 100
 				 : (int32_t)expected_loss;
@@ -93,7 +109,8 @@ int mdt_opus_init(const medut_opus_config_t *cfg, uint32_t expected_loss)
 		p += n; left -= (size_t)n;
 	}
 
-	if (cfg->fec) {
+	/* RESTRICTED_LOWDELAY is CELT only, which has no in-band FEC. */
+	if (cfg->fec && application != MEDUT_OPUS_APP_RESTRICTED_LOWDELAY) {
 		n = re_snprintf(p, left, ";useinbandfec=1");
 		if (n <= 0)
 			return ENOMEM;

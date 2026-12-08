@@ -106,19 +106,28 @@ if(MEDUT_SRC_MODE)
   # ABI-critical: must match re — see the HAVE_UNIXSOCK note above.
   target_compile_definitions(medut_core PRIVATE ${_BSDK_UNIXSOCK_DEF})
 
-  # WebRTC AEC opt-in: Medut's own filter over libwebrtc-audio-processing-1
-  # (src/audio/webrtc_apm.cpp, driven from src/audio/processing.c).  The
+  # WebRTC AEC opt-in: Medut's own filter over libwebrtc-audio-processing
+  # 1.x or 2.x (src/audio/webrtc_apm.cpp, driven from src/audio/processing.c).  The
   # library is dlopen'ed through src/audio/webrtc_shim.c, so it is a build-time dependency
   # only.  The wrapper is the only C++ in the SDK and is built so that it
   # needs no libstdc++; the PRE_LINK check below keeps it that way.
   if(MEDUT_WITH_WEBRTC_AEC)
     enable_language(CXX)
     find_package(PkgConfig REQUIRED)
-    pkg_check_modules(WEBRTC_AP REQUIRED webrtc-audio-processing-1)
+    # 1.x where a distro still ships it, else 2.x (Fedora 42+, Arch,
+    # Debian 13): webrtc_apm.cpp and webrtc_shim.c build either, picked by
+    # MEDUT_WEBRTC_API.
+    pkg_check_modules(WEBRTC_AP QUIET webrtc-audio-processing-1)
+    if(WEBRTC_AP_FOUND)
+      set(_BSDK_WEBRTC_API 1)
+    else()
+      pkg_check_modules(WEBRTC_AP REQUIRED webrtc-audio-processing-2)
+      set(_BSDK_WEBRTC_API 2)
+    endif()
 
     # Pin the SONAME of the library these headers came from.  An older
     # soversion has a different vtable order and Config layout.
-    find_library(_BSDK_WEBRTC_LIB NAMES webrtc-audio-processing-1
+    find_library(_BSDK_WEBRTC_LIB NAMES webrtc-audio-processing-${_BSDK_WEBRTC_API}
                  HINTS ${WEBRTC_AP_LIBRARY_DIRS} REQUIRED)
     execute_process(COMMAND ${CMAKE_OBJDUMP} -p ${_BSDK_WEBRTC_LIB}
                     OUTPUT_VARIABLE _bsdk_od RESULT_VARIABLE _bsdk_rc)
@@ -150,8 +159,11 @@ if(MEDUT_SRC_MODE)
       COMMAND_EXPAND_LISTS
       VERBATIM)
 
+    target_compile_definitions(bsdk_webrtc_apm PRIVATE
+      MEDUT_WEBRTC_API=${_BSDK_WEBRTC_API})
     target_compile_definitions(medut_core PRIVATE
       MEDUT_HAS_WEBRTC_AEC=1
+      MEDUT_WEBRTC_API=${_BSDK_WEBRTC_API}
       MEDUT_WEBRTC_SONAME="${_BSDK_WEBRTC_SONAME}")
   endif()
 
@@ -219,35 +231,33 @@ option(MEDUT_BUILD_OPENSSL
 option(MEDUT_SHARED "Also produce a shared library (.so/.dylib/.dll) from the merged archive" OFF)
 # WebRTC AEC: desktop Linux only.  src/audio/webrtc_shim.c resolves the library's
 # symbols by their ELF names and loads it with dlopen by SONAME, neither of
-# which carries over to Mach-O or Windows.  Only the 1.x API is supported:
-# 2.x (pkg-config webrtc-audio-processing-2) returns scoped_refptr from
-# Create() and is a different ABI.
+# which carries over to Mach-O or Windows.  Either major version: 1.x
+# (pkg-config webrtc-audio-processing-1) is preferred where present, 2.x
+# (webrtc-audio-processing-2, whose Create() returns a scoped_refptr) is used
+# otherwise — the shim forwards each version's calling convention.
 set(_aec_default OFF)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID_ABI)
   find_package(PkgConfig QUIET)
   if(PkgConfig_FOUND)
     pkg_check_modules(WEBRTC_AP QUIET webrtc-audio-processing-1)
+    if(NOT WEBRTC_AP_FOUND)
+      pkg_check_modules(WEBRTC_AP QUIET webrtc-audio-processing-2)
+    endif()
     if(WEBRTC_AP_FOUND)
       set(_aec_default ON)
-    else()
-      pkg_check_modules(WEBRTC_AP2 QUIET webrtc-audio-processing-2)
-      if(WEBRTC_AP2_FOUND)
-        message(STATUS "webrtc-audio-processing-2 found, but only 1.x is "
-                       "supported: building without WebRTC AEC")
-      endif()
     endif()
   endif()
 endif()
 option(MEDUT_WITH_WEBRTC_AEC
-       "Include the WebRTC AEC/NS filter (desktop Linux only; requires webrtc-audio-processing-1)"
+       "Include the WebRTC AEC/NS filter (desktop Linux only; requires webrtc-audio-processing 1.x or 2.x)"
        ${_aec_default})
 if(MEDUT_WITH_WEBRTC_AEC)
   if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR ANDROID_ABI)
     message(FATAL_ERROR "MEDUT_WITH_WEBRTC_AEC is supported on desktop Linux only")
   endif()
   if(NOT WEBRTC_AP_FOUND)
-    message(FATAL_ERROR "MEDUT_WITH_WEBRTC_AEC needs webrtc-audio-processing-1 "
-                        "(1.x; 2.x is not supported)")
+    message(FATAL_ERROR "MEDUT_WITH_WEBRTC_AEC needs webrtc-audio-processing "
+                        "1.x or 2.x (pkg-config webrtc-audio-processing-1 or -2)")
   endif()
 endif()
 

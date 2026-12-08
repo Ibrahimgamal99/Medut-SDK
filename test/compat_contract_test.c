@@ -798,6 +798,19 @@ int main(void)
 	cfg.ns  = false;
 	cfg.agc = false;
 
+	/* audio_ptime_ms: only frame sizes Opus codes that are also whole
+	 * 10 ms APM blocks.  Rejected before the stack starts. */
+	{
+		static const uint32_t bad[] = { 5, 15, 30, 50, 61, 120 };
+		for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+			cfg.audio_ptime_ms = bad[i];
+			err = medut_init(&cfg);
+			CHECK(err == MEDUT_ERR_INVAL,
+			      "audio_ptime_ms=%u rejected: %d", bad[i], err);
+		}
+		cfg.audio_ptime_ms = 0;
+	}
+
 	err = medut_init(&cfg);
 	CHECK(err == 0, "medut_init: %d", err);
 	if (err)

@@ -38,7 +38,7 @@ sudo pacman -S libpulse                               # Arch
 ```
 
 > `import medut` prints the exact install command if it is missing. OpenSSL and opus are statically embedded.  
-> `libwebrtc-audio-processing-1` is optional — enables `AEC_WEBRTC` full-duplex mode; the SDK works without it.
+> `libwebrtc-audio-processing-1` is optional — enables `AEC_WEBRTC` full-duplex mode; the SDK works without it. (The wheels' core is built against 1.x; a core you build yourself against 2.x loads `-2` instead.)
 
 **Windows** — only the Visual C++ Redistributable 2015–2022 ([x64](https://aka.ms/vs/17/release/vc_redist.x64.exe), [ARM64](https://aka.ms/vs/17/release/vc_redist.arm64.exe)) required. OpenSSL, zlib, and opus are statically embedded.
 ---
@@ -106,7 +106,7 @@ sdk.set_jitter_buffer(20, 200)
 | AEC mode | Quality | Requires |
 |---|---|---|
 | Suppressor *(default, mode=1)* | Half-duplex | nothing |
-| WebRTC *(mode=2)* | Full-duplex | `libwebrtc-audio-processing-1` |
+| WebRTC *(mode=2)* | Full-duplex | `libwebrtc-audio-processing-1` (or `-2`, the one the core was built against) |
 
 ```python
 # WebRTC full-duplex AEC — configure before first account (desktop only, opt-in build)

@@ -70,6 +70,7 @@ _STR_TRANSPORT = {"udp": 0, "tcp": 1, "tls": 2, "ws": 3, "wss": 4}
 _STR_MEDIA_ENC = {"none": 0, "sdes": 1, "dtls_srtp": 2}
 _STR_REL100    = {"disabled": 0, "enabled": 1, "required": 2}
 _STR_DTMF      = {"rfc4733": 0, "sip_info": 1, "auto": 2}
+_STR_OPUS_APP  = {"voip": 0, "audio": 1, "restricted_lowdelay": 2, "lowdelay": 2}
 
 # ── Module-level state ────────────────────────────────────────────────────────
 _config: dict        = {}
@@ -127,7 +128,11 @@ def _ensure_init():
         # char[] destined for an int field, which cffi rejects outright — so
         # configure(transport="udp") raised a TypeError from inside
         # _ensure_init() rather than doing what it says.
-        _config_enums = {"transport": _STR_TRANSPORT, "media_enc": _STR_MEDIA_ENC}
+        _config_enums = {
+            "transport": _STR_TRANSPORT,
+            "media_enc": _STR_MEDIA_ENC,
+            "opus_application": _STR_OPUS_APP,
+        }
         for key, table in _config_enums.items():
             if isinstance(_config.get(key), str):
                 _config[key] = table[_config[key]]
@@ -512,6 +517,11 @@ def configure(**kwargs):
                                loss or 2%% twice running, off after 10 s
                                under 1%%, 5-25%% while on; see fec_active in
                                stats).  Non-zero pins it.
+      opus_application       — Opus application mode: "voip" (default,
+                               speech-tuned + OPUS_SIGNAL_VOICE), "audio",
+                               or "restricted_lowdelay" (~2.5 ms lookahead).
+      audio_ptime_ms         — Audio frame duration in ms (default 0 = 20 ms;
+                               otherwise 10, 20, 40 or 60).
       reg_retry_jitter       — randomise retry delays by this fraction
                                (default 0.2), so a fleet coming back from an
                                outage does not hit the registrar in one burst

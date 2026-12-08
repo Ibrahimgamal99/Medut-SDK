@@ -758,6 +758,11 @@ bool bsdk_adapt_fec_status(const struct medut_call *lc, uint32_t *level)
 	    str_casecmp(rf.codec, "opus"))
 		return false;
 
+	/* RESTRICTED_LOWDELAY is CELT only: no in-band FEC whatever the peer
+	 * asks for. */
+	if (g_bsdk.cfg.opus_application == MEDUT_OPUS_APP_RESTRICTED_LOWDELAY)
+		return false;
+
 	/* Our encoder codes FEC only for a peer that said it can use it. */
 	if (!rf.params)
 		return false;

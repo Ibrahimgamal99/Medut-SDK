@@ -77,6 +77,11 @@ typedef enum {
  MEDUT_ICE_TRANSPORT_ALL = 0,
  MEDUT_ICE_TRANSPORT_RELAY,
 } medut_ice_transport_policy_t;
+typedef enum {
+ MEDUT_OPUS_APP_VOIP = 0,
+ MEDUT_OPUS_APP_AUDIO = 1,
+ MEDUT_OPUS_APP_RESTRICTED_LOWDELAY = 2,
+} medut_opus_application_t;
 
 typedef struct {
  int bitrate;
@@ -516,6 +521,8 @@ typedef struct {
  uint32_t ice_server_count;
  medut_ice_transport_policy_t ice_transport_policy;
  bool ice_multipath;
+ medut_opus_application_t opus_application;
+ uint32_t audio_ptime_ms;
 
 } medut_config_t;
 
@@ -611,6 +618,15 @@ typedef void (*medut_account_iter_fn)(medut_account_handle_t acct, void *arg);
  int medut_call_invite(medut_account_handle_t acct,
                          const char *uri,
                          medut_call_handle_t *out);
+typedef struct {
+ const char *name;
+ const char *value;
+} medut_header_t;
+ int medut_call_invite_with_headers(medut_account_handle_t acct,
+                                                    const char *uri,
+                                                    const medut_header_t *headers,
+                                                    size_t count,
+                                                    medut_call_handle_t *out);
  int medut_call_answer(medut_call_handle_t call);
  int medut_call_hangup(medut_call_handle_t call);
  int medut_call_reject(medut_call_handle_t call,

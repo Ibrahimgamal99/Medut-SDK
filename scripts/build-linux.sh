@@ -5,7 +5,8 @@
 #         bindings/flutter/linux/<x64|arm64>/ for the Flutter plugin.
 #
 # Prerequisites: cmake ninja gcc openssl-devel (or libssl-dev)
-#                webrtc-audio-processing-devel (build-time only; optional at runtime)
+#                webrtc-audio-processing-devel 1.x or 2.x (build-time only;
+#                optional at runtime)
 #                libpulse-dev / pulseaudio-libs-devel — optional: if the -dev
 #                symlink is absent the link falls back to libpulse.so.0 directly.
 #
@@ -56,12 +57,21 @@ fi
 
 bash "${SCRIPT_DIR}/fetch-third-party.sh"
 
+# WebRTC AEC: MEDUT_WITH_WEBRTC_AEC=ON/OFF forces it. Unset, CMake turns it
+# on when webrtc-audio-processing 1.x or 2.x is installed, off otherwise.
+# -U drops a value cached by an earlier run so the detection runs again.
+if [ -n "${MEDUT_WITH_WEBRTC_AEC:-}" ]; then
+  AEC_FLAG="-DMEDUT_WITH_WEBRTC_AEC=${MEDUT_WITH_WEBRTC_AEC}"
+else
+  AEC_FLAG="-UMEDUT_WITH_WEBRTC_AEC"
+fi
+
 cmake -S "${ROOT}" -B "${BUILD_DIR}" -GNinja \
   -DCMAKE_BUILD_TYPE="${BUILD_TYPE}" \
   -DMEDUT_DIST_DIR="${DIST_ROOT}" \
   -DMEDUT_TLS=openssl \
   -DMEDUT_MODULES_PROFILE=desktop \
-  -DMEDUT_WITH_WEBRTC_AEC="${MEDUT_WITH_WEBRTC_AEC:-ON}" \
+  "${AEC_FLAG}" \
   -DHAVE_THREADS=OFF \
   "${OPENSSL_CMAKE[@]}" \
   -DCMAKE_C_FLAGS="-std=gnu11 -D_GNU_SOURCE -D_DEFAULT_SOURCE -Wno-error=deprecated-declarations"

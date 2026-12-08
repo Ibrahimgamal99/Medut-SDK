@@ -15,13 +15,16 @@ TESTS += test_ws_pin test_audio_external test_fmtp_bitrate \
          test_ice_mod test_ice_turn_stream test_audio_processing
 # The WebRTC run needs the library's headers to build; it SKIPs at runtime
 # when the library itself cannot be loaded.
-ifeq ($(shell pkg-config --exists webrtc-audio-processing-1 && echo y),y)
+# 1.x where installed, else 2.x — the same choice CMakeLists.txt makes.
+WEBRTC_PC := $(shell pkg-config --exists webrtc-audio-processing-1 && echo webrtc-audio-processing-1 || \
+               (pkg-config --exists webrtc-audio-processing-2 && echo webrtc-audio-processing-2))
+ifneq ($(WEBRTC_PC),)
 TESTS += test_audio_processing_webrtc
 endif
 # test_aurecv_plc and test_jbuf_adapt pin the receive-side concealment and
 # the adaptive jitter buffer: they compile src/media/aureceiver.c and
 # src/media/jbuf.c themselves, against libre only.
-TESTS += test_aurecv_plc test_jbuf_adapt
+TESTS += test_aurecv_plc test_jbuf_adapt test_opus_tuning
 # test_dns_parallel pins patch W of cmake/patch-re-sources.cmake (every
 # nameserver asked at once) against libre's DNS client, with fake servers.
 TESTS += test_dns_parallel
@@ -170,18 +173,21 @@ test_audio_processing: test_audio_processing.c ../../src/audio/processing.c
 # wrapper needs no libstdc++, so it links as C, and loads the library by the
 # SONAME the headers belong to — exactly what the SDK does.
 CXX ?= g++
-WEBRTC_CFLAGS := $(shell pkg-config --cflags webrtc-audio-processing-1 2>/dev/null)
-WEBRTC_LIBDIR := $(shell pkg-config --variable=libdir webrtc-audio-processing-1 2>/dev/null)
-WEBRTC_SONAME := $(shell objdump -p $(WEBRTC_LIBDIR)/libwebrtc-audio-processing-1.so 2>/dev/null | awk '/SONAME/{print $$2}')
+WEBRTC_API    := $(if $(findstring -2,$(WEBRTC_PC)),2,1)
+WEBRTC_CFLAGS := $(shell pkg-config --cflags $(WEBRTC_PC) 2>/dev/null)
+WEBRTC_LIBDIR := $(shell pkg-config --variable=libdir $(WEBRTC_PC) 2>/dev/null)
+WEBRTC_SONAME := $(shell objdump -p $(WEBRTC_LIBDIR)/lib$(WEBRTC_PC).so 2>/dev/null | awk '/SONAME/{print $$2}')
 
 webrtc_apm_test.o: ../../src/audio/webrtc_apm.cpp ../../src/audio/webrtc_apm.h
 	$(CXX) -std=c++17 -O2 -fno-exceptions -fno-rtti -fno-threadsafe-statics \
+	  -DMEDUT_WEBRTC_API=$(WEBRTC_API) \
 	  $(subst -I,-isystem ,$(WEBRTC_CFLAGS)) -c -o $@ $<
 
 test_audio_processing_webrtc: test_audio_processing.c ../../src/audio/processing.c \
                               ../../src/audio/webrtc_shim.c webrtc_apm_test.o
 	$(CC) $(CFLAGS) $(AP_FLAGS) -DBSDK_TEST_WEBRTC \
 	  -DMEDUT_PROFILE_DESKTOP=1 -DMEDUT_HAS_WEBRTC_AEC=1 \
+	  -DMEDUT_WEBRTC_API=$(WEBRTC_API) \
 	  -DMEDUT_WEBRTC_SONAME=\"$(WEBRTC_SONAME)\" \
 	  -o $@ $^ $(AP_LIBS) -ldl
 
@@ -197,6 +203,12 @@ test_aurecv_plc: test_aurecv_plc.c ../../src/media/aureceiver.c \
 test_jbuf_adapt: test_jbuf_adapt.c ../../src/media/jbuf.c
 	$(CC) $(CFLAGS) $(MEDIA_CFLAGS) -o $@ $^ -Wl,--wrap=tmr_jiffies \
 	  -L$(SYSROOT)/lib -lre -lssl -lcrypto -lpthread -lz $(LDFLAGS)
+
+test_opus_tuning: test_opus_tuning.c ../../src/codec/opus.c \
+                  ../../src/codec/opus_enc.c ../../src/codec/opus_dec.c \
+                  ../../src/codec/opus_sdp.c
+	$(CC) $(CFLAGS) $(MEDIA_CFLAGS) -o $@ $^ \
+	  -L$(SYSROOT)/lib -lopus -lre -lssl -lcrypto -lpthread -lz $(LDFLAGS)
 
 test: all
 	@failed=0; \

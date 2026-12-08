@@ -110,6 +110,7 @@ int mdt_opus_encode_update(struct mdt_auenc_state **aesp, const struct mdt_aucod
 		}
 
 		(void)opus_encoder_ctl(aes->enc, OPUS_SET_COMPLEXITY(complex));
+		(void)opus_encoder_ctl(aes->enc, OPUS_SET_SIGNAL(mdt_opus_signal));
 
 		*aesp = aes;
 	}

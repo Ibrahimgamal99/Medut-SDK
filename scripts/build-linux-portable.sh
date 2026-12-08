@@ -58,7 +58,12 @@ export PKG_CONFIG_PATH="${WAP_PREFIX}/lib/pkgconfig${PKG_CONFIG_PATH:+:${PKG_CON
 export CPLUS_INCLUDE_PATH="${WAP_PREFIX}/include"
 
 # ── Build ────────────────────────────────────────────────────────────────────
-MEDUT_PORTABLE=1 bash "${SCRIPT_DIR}/build-linux.sh"
+# AEC forced on: build-linux.sh would otherwise drop it silently if the
+# webrtc-audio-processing build above were not found. The core is compiled
+# against 1.3 and dlopens that SONAME at run time, so AEC_WEBRTC works where
+# the distro ships the same library; elsewhere (2.x-only distros) the SDK
+# falls back to its own suppressor.
+MEDUT_PORTABLE=1 MEDUT_WITH_WEBRTC_AEC=ON bash "${SCRIPT_DIR}/build-linux.sh"
 
 case "${MACHINE}" in
   x86_64)  FLUTTER_ARCH=x64 ;;

@@ -293,7 +293,8 @@ int mdt_media_init(void)
 		return err;
 
 	/* Opus first: the order codecs register is the default offer order. */
-	err = mdt_opus_init(&g_bsdk.cfg.opus, g_bsdk.cfg.opus_expected_loss_pct);
+	err = mdt_opus_init(&g_bsdk.cfg.opus, g_bsdk.cfg.opus_expected_loss_pct,
+			     g_bsdk.cfg.opus_application);
 	if (err)
 		return err;
 

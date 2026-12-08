@@ -526,6 +526,7 @@ static void acct_engine_prm(const struct medut_account *acct,
 
 	/* Registration interval */
 	prm->reg_expires = cfg->reg_expires;
+	prm->ptime       = cfg->audio_ptime_ms ? cfg->audio_ptime_ms : 20;
 
 	/* Outbound proxy — account outbound → account outbound_proxy → global → auto */
 	{

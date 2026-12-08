@@ -27,6 +27,7 @@ int mdt_opus_encode_frm(struct mdt_auenc_state *aes,
 
 extern uint32_t mdt_opus_complexity;
 extern opus_int32 mdt_opus_application;
+extern opus_int32 mdt_opus_signal;
 extern opus_int32 mdt_opus_dtx;   /* our own DTX switch */
 
 /* Decode */

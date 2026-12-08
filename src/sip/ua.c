@@ -839,7 +839,7 @@ int mdt_ua_alloc(struct mdt_ua **eap, const struct mdt_ua_prm *prm)
 	if (err)
 		goto out;
 
-	ua->ptime = 20;
+	ua->ptime = prm->ptime ? prm->ptime : 20;
 
 	/* A bad NAT server URI leaves the account without one, as before. */
 	if (prm->stun_uri)

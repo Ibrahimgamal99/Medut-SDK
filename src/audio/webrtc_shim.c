@@ -1,4 +1,4 @@
-/* Lazy-loads libwebrtc-audio-processing-1 via dlopen so medut.so has no
+/* Lazy-loads libwebrtc-audio-processing (1.x or 2.x) via dlopen so medut.so has no
  * hard DT_NEEDED entry for it.  If the library is absent at runtime,
  * AudioProcessingBuilder::Create returns NULL and bsdk_webrtc_lib_available()
  * says so at init, so the SDK falls back to its own suppressor instead.
@@ -22,6 +22,9 @@
 
 #ifndef MEDUT_WEBRTC_SONAME
 #error "MEDUT_WEBRTC_SONAME must name the library the headers came from"
+#endif
+#ifndef MEDUT_WEBRTC_API
+#error "MEDUT_WEBRTC_API must give the major version of those headers"
 #endif
 
 #define SHIM __attribute__((visibility("hidden")))
@@ -67,6 +70,23 @@ SHIM void webrtc_apb_dtor(void *self)
 	if (f) f(self);
 }
 
+#if MEDUT_WEBRTC_API >= 2
+/* 2.x: rtc::scoped_refptr<AudioProcessing> Create().  The return type has a
+ * non-trivial destructor, so the Itanium C++ ABI passes a hidden pointer to
+ * the return slot first and `this` second, and the callee returns that
+ * pointer.  The mangled name is unchanged — only the arguments are. */
+SHIM void *webrtc_apb_create(void *ret, void *self) __asm__(SYM_CREATE);
+SHIM void *webrtc_apb_create(void *ret, void *self)
+{
+	typedef void *(*fn_t)(void *, void *);
+	fn_t f = (fn_t)get_sym(SYM_CREATE);
+	if (f)
+		return f(ret, self);
+	*(void **)ret = NULL;   /* scoped_refptr is one pointer: a null ref */
+	return ret;
+}
+#else
+/* 1.x: AudioProcessing *Create(). */
 SHIM void *webrtc_apb_create(void *self) __asm__(SYM_CREATE);
 SHIM void *webrtc_apb_create(void *self)
 {
@@ -74,5 +94,6 @@ SHIM void *webrtc_apb_create(void *self)
 	fn_t f = (fn_t)get_sym(SYM_CREATE);
 	return f ? f(self) : NULL;
 }
+#endif
 
 #endif /* MEDUT_HAS_WEBRTC_AEC */

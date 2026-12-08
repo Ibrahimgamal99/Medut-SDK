@@ -117,6 +117,7 @@ struct mdt_ua_prm {
 	const char *stun_user;
 	const char *stun_pass;
 	const char *codecs;        /* comma-separated codec names              */
+	uint32_t    ptime;         /* packet time [ms]; 0 = default 20 ms      */
 	medut_dtmf_mode_t dtmf_mode;
 };
 

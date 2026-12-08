@@ -281,7 +281,8 @@ typedef void (mdt_audio_err_h)(int err, const char *str, void *arg);
 
 int  mdt_g711_init(void);
 void mdt_g711_close(void);
-int  mdt_opus_init(const medut_opus_config_t *cfg, uint32_t expected_loss);
+int  mdt_opus_init(const medut_opus_config_t *cfg, uint32_t expected_loss,
+		    medut_opus_application_t application);
 void mdt_opus_close(void);
 
 /* src/menc/: media encryption */

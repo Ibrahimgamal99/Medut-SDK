@@ -261,6 +261,18 @@ int medut_init(const medut_config_t *cfg)
 		return MEDUT_ERR_INVAL;
 	if (cfg->audio_codec_name_count < 0 || cfg->audio_codec_name_count > 8)
 		return MEDUT_ERR_INVAL;
+	/* Frame sizes Opus can code that are also whole 10 ms blocks for the
+	 * WebRTC APM: 30 or 50 ms would fail every opus_encode(), 5 ms would
+	 * switch the AEC off. */
+	switch (cfg->audio_ptime_ms) {
+	case 0: case 10: case 20: case 40: case 60:
+		break;
+	default:
+		return MEDUT_ERR_INVAL;
+	}
+	if (cfg->opus_application < MEDUT_OPUS_APP_VOIP ||
+	    cfg->opus_application > MEDUT_OPUS_APP_RESTRICTED_LOWDELAY)
+		return MEDUT_ERR_INVAL;
 
 	static bool once = false;
 	if (!once) {

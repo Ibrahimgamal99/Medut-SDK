@@ -69,14 +69,16 @@ void mdt_config_init(const medut_config_t *cfg)
 	s_cfg.call.max_calls        = 4;
 	s_cfg.call.hold_other_calls = true;
 
-	/* Audio pipeline: 16-bit PCM throughout, a 20..160 ms playout
-	 * buffer, telephone-event on payload type 101. */
+	/* Audio pipeline: 16-bit PCM throughout, playout buffer scaled to
+	 * ptime (20..160 ms at the default 20 ms ptime), telephone-event on
+	 * payload type 101. */
+	uint32_t ptime = cfg->audio_ptime_ms ? cfg->audio_ptime_ms : 20;
 	s_cfg.audio.src_fmt    = AUFMT_S16LE;
 	s_cfg.audio.play_fmt   = AUFMT_S16LE;
 	s_cfg.audio.enc_fmt    = AUFMT_S16LE;
 	s_cfg.audio.dec_fmt    = AUFMT_S16LE;
-	s_cfg.audio.buffer.min = 20;
-	s_cfg.audio.buffer.max = 160;
+	s_cfg.audio.buffer.min = ptime;
+	s_cfg.audio.buffer.max = (ptime * 4 > 160) ? (ptime * 4) : 160;
 	s_cfg.audio.telev_pt   = 101;
 
 	/* RTP.  dscp_rtp is a DSCP value; the socket takes the TOS byte. */

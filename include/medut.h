@@ -225,6 +225,22 @@ typedef enum {
 	                                      direct path */
 } medut_ice_transport_policy_t;
 
+/**
+ * Opus encoder application mode (libopus OPUS_APPLICATION_*).
+ *
+ * VOIP (default): tunes Opus for speech intelligibility (SILK/Hybrid at low
+ *   bitrates, optimal in-band FEC / LBRR efficiency) and hints
+ *   OPUS_SIGNAL_VOICE to the encoder.
+ * AUDIO: general-purpose / music tuning (OPUS_AUTO signal hint).
+ * RESTRICTED_LOWDELAY: lowest algorithmic lookahead (~2.5 ms instead of
+ *   ~6.5 ms) by disabling speech-mode optimizations and in-band FEC.
+ */
+typedef enum {
+	MEDUT_OPUS_APP_VOIP                = 0,
+	MEDUT_OPUS_APP_AUDIO               = 1,
+	MEDUT_OPUS_APP_RESTRICTED_LOWDELAY = 2,
+} medut_opus_application_t;
+
 typedef struct {
 	int  bitrate;    /* target bps (VBR); default 32000; 0 = Opus picks (~50 kbps mono) */
 	int  complexity; /* 0-10 CPU trade-off; -1 = opus default (9) */
@@ -1366,6 +1382,27 @@ typedef struct {
 	 * was tried on (docs/guides/network_handover.md).  Default false.
 	 */
 	bool                            ice_multipath;
+
+	/* ── Voice / latency tuning (append-only ABI) ──────────────────────── */
+	/**
+	 * Opus encoder application mode.  Default MEDUT_OPUS_APP_VOIP (0):
+	 * tunes Opus for speech intelligibility on degraded links (SILK/Hybrid,
+	 * optimal in-band FEC, OPUS_SIGNAL_VOICE hint).  Use AUDIO for music or
+	 * RESTRICTED_LOWDELAY for minimal codec lookahead (~2.5 ms).
+	 */
+	medut_opus_application_t      opus_application;
+
+	/**
+	 * Audio packetization time (frame duration) in milliseconds.
+	 * 0 (default) = 20 ms; otherwise 10, 20, 40 or 60 (anything else:
+	 * medut_init() returns MEDUT_ERR_INVAL).  These are the Opus frame
+	 * sizes that are also whole 10 ms blocks for the WebRTC AEC.
+	 *   - 40 ms halves RTP/UDP/IP/SRTP header overhead on slow or lossy links
+	 *     (+20 ms framing latency);
+	 *   - 10 ms lowers framing latency on clean, low-jitter links.
+	 * Also scales the internal playout buffer bounds to match.
+	 */
+	uint32_t                        audio_ptime_ms;
 
 } medut_config_t;
 
