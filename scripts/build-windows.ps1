@@ -106,11 +106,14 @@ $VcpkgLibs  = Join-Path $VcpkgRoot "installed\$Triplet\lib"
 $SslLib     = Join-Path $VcpkgLibs "libssl.lib"
 $CryptoLib  = Join-Path $VcpkgLibs "libcrypto.lib"
 
-# Check for zlib - vcpkg names it differently for static builds
-$ZlibLib = Join-Path $VcpkgLibs "zlib.lib"
-if (-not (Test-Path $ZlibLib)) {
-    # Try the static naming convention (zs.lib for static)
-    $ZlibLib = Join-Path $VcpkgLibs "zs.lib"
+# zlib's file name depends on the port version: zlib.lib up to 1.3.x, and
+# from 1.4 (zlib's own CMake) libzs.lib for a static MSVC build.  Try the
+# names vcpkg's zlib wrapper searches for (ports/zlib/vcpkg-cmake-wrapper.cmake).
+$ZlibNames = @("zlib.lib", "libzs.lib", "zs.lib", "libz.lib", "z.lib")
+$ZlibLib = $ZlibNames | ForEach-Object { Join-Path $VcpkgLibs $_ } |
+    Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $ZlibLib) {
+    $ZlibLib = Join-Path $VcpkgLibs ($ZlibNames -join "|")
 }
 
 # Check if vcpkg libraries exist
