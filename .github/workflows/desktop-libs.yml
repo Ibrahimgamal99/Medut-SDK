@@ -184,6 +184,9 @@ jobs:
       - name: FFI smoke test
         id: smoke
         if: matrix.arch == 'x64'
+        # A test that hangs (a deadlock in shutdown) would otherwise hold the
+        # runner for the job's 6 hours.
+        timeout-minutes: 10
         working-directory: bindings/flutter
         run: |
           flutter pub get
@@ -200,6 +203,7 @@ jobs:
       # failed either way.
       - name: FFI smoke test, again with the core's step trace (on failure)
         if: failure() && steps.smoke.outcome == 'failure'
+        timeout-minutes: 15
         working-directory: bindings/flutter
         run: |
           # 1. Where the failing run crashed: the exception and the crashing
@@ -328,6 +332,7 @@ jobs:
 
       - name: FFI smoke test
         if: matrix.arch == 'x64'
+        timeout-minutes: 10
         working-directory: bindings/flutter
         run: |
           flutter pub get

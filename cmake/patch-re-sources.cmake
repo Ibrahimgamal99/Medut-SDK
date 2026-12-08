@@ -2359,3 +2359,41 @@ medut_patch("${SOURCE_DIR}/src/sip/sip.c"
 	list_flush(&sip->medut_verifyl);  /* Medut-patched */
 ]=]
 "sip destructor: free the recorded verification decisions")
+
+# ---------------------------------------------------------------------------
+# AC. sipreg/reg.c — one REGISTER in flight per registration client
+#
+# request() stored each new REGISTER in reg->req without looking at the one
+# already there.  sipreg_unregister() while a REGISTER was still out (an
+# unanswered registrar, a retry in progress) therefore left two requests
+# whose reqp both pointed at reg->req.  The first to end ran
+# response_handler(), which frees a terminated client; the second then wrote
+# *reqp = NULL into the freed client.  medut_account_unregister() then
+# register() against a silent registrar, and shutdown, did exactly that: a
+# heap-use-after-free under ASan on Linux, an access violation on Windows
+# (test/reattach_shutdown_test.c, the Flutter smoke test).  Drop the request
+# in flight first, the way libre's own users replace one (sipsess:
+# sess->req = mem_deref(sess->req)): its destructor detaches it from
+# reg->req and from response_handler, and the stack finishes it without a
+# callback.  Every other caller reaches request() with reg->req already NULL.
+# ---------------------------------------------------------------------------
+medut_patch("${SOURCE_DIR}/src/sipreg/reg.c"
+[=[
+static int request(struct sipreg *reg, bool reset_ls)
+{
+	if (reg->terminated)
+		reg->expires = 0;
+]=]
+[=[
+static int request(struct sipreg *reg, bool reset_ls)
+{
+	/* Medut-patched: one REGISTER in flight per client.  A new one
+	 * replaces the one still out, which then calls nothing back: two
+	 * requests both pointing at reg->req outlived the client between
+	 * them. */
+	reg->req = mem_deref(reg->req);
+
+	if (reg->terminated)
+		reg->expires = 0;
+]=]
+"request: one REGISTER in flight per client")

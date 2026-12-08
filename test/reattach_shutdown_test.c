@@ -3,15 +3,19 @@
  *                                 without Dart, on Linux and Windows
  *
  * bindings/flutter/test/medut_smoke_test.dart runs its second and third
- * tests in one process.  On Windows x64 its process ends, intermittently and
- * without a crash dump, during the third test's shutdown — the second
- * init / shutdown cycle of the process, after a detach and a reattach.  This
- * program makes the same calls the Dart FFI backend makes, in the same
- * order, against the same black-hole registrar, but from C: when it never
- * fails where the Dart test does, the problem lies in what the Dart side
- * does around those calls (owned events released late, a callback used
- * after it was closed); when it fails too, it lies in the stack, and the
- * last "step:" line it printed says where.
+ * tests in one process.  On Windows x64 its process ended during the third
+ * test's shutdown — the second init / shutdown cycle of the process, after a
+ * detach and a reattach.  This program makes the same calls the Dart FFI
+ * backend makes, in the same order, against the same black-hole registrar,
+ * but from C, and the last "step:" line it prints says where it stopped.
+ *
+ * It crashed too (an access violation in "cycle 2: shutdown"), so the fault
+ * was in the stack: the un-REGISTER sent while the REGISTER was still
+ * unanswered left two requests pointing at one registration client, and
+ * sip_close() freed the client through the first before the second wrote
+ * to it — libre patch AC (cmake/patch-re-sources.cmake).  Linux survived
+ * the write; built with -fsanitize=address (clang's runtime will do) it is
+ * reported as a heap-use-after-free on every run without the patch.
  *
  *   cycle 1 (smoke test 2)  init with owned events, an account on UDP to
  *                           192.0.2.1 (TEST-NET-1, never answers) with a fast
