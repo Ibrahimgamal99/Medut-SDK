@@ -51,10 +51,9 @@ file(GLOB EXAMPLE_SRCS "${CMAKE_CURRENT_SOURCE_DIR}/examples/*.cpp")
 foreach(src ${EXAMPLE_SRCS})
   get_filename_component(name ${src} NAME_WE)
   add_executable(${name} ${src})
+  # medut.so carries libopus inside and links libpulse itself (by soname
+  # when the -devel symlink is missing), so the examples need nothing more.
   target_link_libraries(${name} PRIVATE medut)
-  if(UNIX AND NOT APPLE)
-    target_link_libraries(${name} PRIVATE pulse opus)
-  endif()
 
   # Copy the shared library next to the binary so it runs without LD_LIBRARY_PATH
   add_custom_command(TARGET ${name} POST_BUILD
