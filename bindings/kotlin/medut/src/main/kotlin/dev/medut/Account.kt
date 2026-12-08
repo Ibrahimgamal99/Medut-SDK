@@ -96,13 +96,32 @@ class Account internal constructor(
         perform("medut_account_set_100rel") { Native.accountSet100rel(it, mode.value) }
 
     /** Place a call.  Progress arrives as [MedutEvent.CallStateChanged]. */
-    fun call(uri: String): Call {
+    fun call(uri: String): Call = call(uri, emptyMap())
+
+    /**
+     * Place a call whose INVITE also carries [headers] of its own, after the
+     * account's ([addHeader]): a per-call hint to the PBX, such as the caller
+     * ID the user picked for this call.  Only this call's INVITE carries them.
+     * Each name must be a SIP token (at most 64 characters), each value one
+     * line (at most 1024), at most 16 headers; anything else throws
+     * [MedutError.Code.INVALID_ARGUMENT] and nothing is sent.
+     *
+     * An outgoing call's RINGING event says which provisional response it
+     * was in its `reason`: "180 Ringing" (the far end rings) or "183 Session
+     * Progress" (early media only, which a carrier announcement uses too).
+     */
+    fun call(uri: String, headers: Map<String, String>): Call {
         val platform = Medut.platform
         platform?.onCallPlacing()
         platform?.onCallStarting(null)
         val call = withHandle("medut_call_invite") { h ->
             val out = LongArray(1)
-            check(Native.callInvite(h, uri, out), "medut_call_invite")
+            if (headers.isEmpty()) {
+                check(Native.callInvite(h, uri, out), "medut_call_invite")
+            } else {
+                check(Native.callInviteWithHeaders(h, uri, headers.keys.toTypedArray(),
+                    headers.values.toTypedArray(), out), "medut_call_invite_with_headers")
+            }
             if (out[0] == 0L) throw MedutException(MedutError.fromRaw(-2)!!, "medut_call_invite")
             Medut.registry.trackCall(out[0], this, CallState.CALLING, isOutgoing = true,
                 remoteUri = uri, remoteDisplayName = null)

@@ -135,6 +135,20 @@ public final class Account: @unchecked Sendable, Hashable, Identifiable, CustomS
     /// Place a call.  Progress arrives as `.callState` events on the
     /// returned call.
     public func call(_ uri: String) throws -> Call {
+        try call(uri, headers: [:])
+    }
+
+    /// Place a call whose INVITE also carries `headers` of its own, after the
+    /// account's (`addHeader`): a per-call hint to the PBX, such as the caller
+    /// ID the user picked for this call.  Only this call's INVITE carries
+    /// them.  Each name must be a SIP token (at most 64 characters), each value
+    /// one line (at most 1024), at most 16 headers; anything else throws
+    /// `.invalidArgument` and nothing is sent.
+    ///
+    /// An outgoing call's RINGING event says which provisional response it was
+    /// in its `reason`: "180 Ringing" (the far end rings) or "183 Session
+    /// Progress" (early media only, which a carrier announcement uses too).
+    public func call(_ uri: String, headers: [String: String]) throws -> Call {
         #if os(iOS)
         if MedutCallKit.shared.isEnabled { try MedutCallKit.shared.checkOutgoingPermitted() }
         if Medut.shared.options.audioSession == .automatic {
@@ -143,7 +157,22 @@ public final class Account: @unchecked Sendable, Hashable, Identifiable, CustomS
         #endif
         let call = try withHandle("medut_call_invite") { h -> Call in
             var out: OpaquePointer?
-            try check(medut_call_invite(h, uri, &out), "medut_call_invite")
+            if headers.isEmpty {
+                try check(medut_call_invite(h, uri, &out), "medut_call_invite")
+            } else {
+                // C copies of the names and values, alive across the call.
+                let owned = headers.map { (strdup($0.key), strdup($0.value)) }
+                defer { owned.forEach { free($0.0); free($0.1) } }
+                guard owned.allSatisfy({ $0.0 != nil && $0.1 != nil }) else {
+                    throw MedutError(rawValue: MEDUT_ERR_NOMEM.rawValue,
+                                       operation: "medut_call_invite_with_headers")
+                }
+                let hdrs = owned.map {
+                    medut_header_t(name: UnsafePointer($0.0!), value: UnsafePointer($0.1!))
+                }
+                try check(medut_call_invite_with_headers(h, uri, hdrs, hdrs.count, &out),
+                          "medut_call_invite_with_headers")
+            }
             guard let ch = out else {
                 throw MedutError(rawValue: MEDUT_ERR_NOMEM.rawValue, operation: "medut_call_invite")
             }

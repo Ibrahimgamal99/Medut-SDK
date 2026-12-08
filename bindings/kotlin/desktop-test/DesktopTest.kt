@@ -111,6 +111,25 @@ fun main() {
     val localEnd = events.filterIsInstance<MedutEvent.CallStateChanged>().last { it.call === local }
     expect(localEnd.endedLocally, "endedLocally after hangup() (${localEnd.state})")
 
+    println("a call's own INVITE headers")
+    expectThrows(MedutError.Code.INVALID_ARGUMENT, "a line break in a header value") {
+        account.call("sip:dave@192.0.2.1:5060", mapOf("X-Caller-ID" to "5447\r\nVia: forged"))
+    }
+    expectThrows(MedutError.Code.INVALID_ARGUMENT, "a header name that is not a token") {
+        account.call("sip:dave@192.0.2.1:5060", mapOf("X-Caller ID" to "5447"))
+    }
+    expect(Medut.calls.isEmpty(), "a refused call is not tracked")
+    val withHeadersEnded = CountDownLatch(1)
+    val headersListener = Medut.addListener({ it.run() }) { ev ->
+        if (ev is MedutEvent.CallStateChanged && ev.state.isTerminal) withHeadersEnded.countDown()
+    }
+    val withHeaders = account.call("sip:erin@192.0.2.1:5060",
+        mapOf("X-Caller-ID" to "5447", "X-Tenant" to "acme"))
+    expect(Medut.calls.contains(withHeaders), "a call with headers is placed")
+    withHeaders.hangup()
+    expect(withHeadersEnded.await(20, TimeUnit.SECONDS), "and ends")
+    headersListener.cancel()
+
     println("events")
     expect(events.any { it is MedutEvent.Log }, "log events decoded")
     expect(events.filterIsInstance<MedutEvent.Log>().all { it.message.isNotEmpty() }, "log text intact")

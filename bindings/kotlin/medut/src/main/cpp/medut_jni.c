@@ -1212,6 +1212,48 @@ JNIEXPORT jint FN(callInvite)(JNIEnv *env, jclass cls, jlong a, jstring uri,
 	return err;
 }
 
+/* medut_call_invite_with_headers(): names[i]: values[i], the two arrays
+ * the same length (Account.call checks).  The C side refuses a bad header
+ * or more than 16 with MEDUT_ERR_INVAL. */
+JNIEXPORT jint FN(callInviteWithHeaders)(JNIEnv *env, jclass cls, jlong a,
+					 jstring uri, jobjectArray names,
+					 jobjectArray values, jlongArray out)
+{
+	(void)cls;
+	jsize n = names ? (*env)->GetArrayLength(env, names) : 0;
+	jsize nv = values ? (*env)->GetArrayLength(env, values) : 0;
+	if (n != nv || n > 16)
+		return MEDUT_ERR_INVAL;
+
+	medut_header_t hdrs[16];
+	char *buf[32] = {0};
+	int err = MEDUT_OK;
+	for (jsize i = 0; i < n && !err; i++) {
+		jstring jn = (*env)->GetObjectArrayElement(env, names, i);
+		jstring jv = (*env)->GetObjectArrayElement(env, values, i);
+		buf[2 * i]     = jstr_dup(env, jn);
+		buf[2 * i + 1] = jstr_dup(env, jv);
+		if (jn) (*env)->DeleteLocalRef(env, jn);
+		if (jv) (*env)->DeleteLocalRef(env, jv);
+		if (!buf[2 * i] || !buf[2 * i + 1])
+			err = MEDUT_ERR_INVAL;
+		hdrs[i].name  = buf[2 * i];
+		hdrs[i].value = buf[2 * i + 1];
+	}
+
+	char *u = jstr_dup(env, uri);
+	medut_call_handle_t h = NULL;
+	if (!err)
+		err = u ? medut_call_invite_with_headers(H(a), u, hdrs, (size_t)n, &h)
+		        : MEDUT_ERR_INVAL;
+	free(u);
+	for (int i = 0; i < 32; i++)
+		free(buf[i]);
+	jlong v = J(h);
+	(*env)->SetLongArrayRegion(env, out, 0, 1, &v);
+	return err;
+}
+
 #define CALL_OP(jname, cfn)                                                   \
 JNIEXPORT jint FN(jname)(JNIEnv *env, jclass cls, jlong c)                    \
 {                                                                             \

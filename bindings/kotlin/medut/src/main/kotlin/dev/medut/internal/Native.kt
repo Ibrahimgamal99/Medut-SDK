@@ -50,6 +50,9 @@ internal object Native {
 
     // Calls
     @JvmStatic external fun callInvite(account: Long, uri: String, out: LongArray): Int
+    @JvmStatic external fun callInviteWithHeaders(
+        account: Long, uri: String, names: Array<String>, values: Array<String>, out: LongArray,
+    ): Int
     @JvmStatic external fun callAnswer(call: Long): Int
     @JvmStatic external fun callHangup(call: Long): Int
     @JvmStatic external fun callReject(call: Long, statusCode: Int, reason: String?): Int
