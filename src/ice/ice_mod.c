@@ -324,8 +324,8 @@ static void fire_connh(struct icea_media *m)
 }
 
 
-/* Plain RTP (peer offers no ICE, or an ICE mismatch): the stream talks to
- * the signalled address and the helpers pass everything through. */
+/* Plain RTP (peer offers no ICE): the stream talks to the signalled
+ * address and the helpers pass everything through. */
 static void fire_connh_plain(struct icea_media *m)
 {
 	const struct sa *raddr = sdp_media_raddr(m->sdpm);
@@ -1148,6 +1148,17 @@ static void sess_start_gathering(struct icea_sess *s)
 
 /* ── Checks: start, prime, remote updates ────────────────────────────────── */
 
+/* The peer's c= is not among its candidates: check it as one rather than
+ * drop ICE (icea_sdp_add_default_dest).  Logged once per generation. */
+static void media_add_default_dest(struct icea_media *m)
+{
+	if (icea_sdp_add_default_dest(m->cur, m->sdpm))
+		MDT_WARN("Medut/ice: '%s': ICE mismatch — c= %J is not one of"
+			" the peer's candidates; checking it with them\n",
+			sdp_media_name(m->sdpm), sdp_media_raddr(m->sdpm));
+}
+
+
 static void media_maybe_start_checks(struct icea_media *m)
 {
 	struct icea_gen *gen = m->cur;
@@ -1178,8 +1189,10 @@ static void prime_conncheck(struct icea_sess *s)
 		(void)icea_sdp_read_remote(m->cur, s->sdp, m->sdpm, NULL);
 		/* the caller cannot answer these before it has our answer */
 		icea_gen_set_early(m->cur, !s->answered);
-		if (icea_sdp_peer_supports_ice(m->cur, m->sdpm))
-			media_maybe_start_checks(m);
+		if (!icea_sdp_peer_has_ice(m->cur))
+			continue;
+		media_add_default_dest(m);
+		media_maybe_start_checks(m);
 	}
 	s->primed = true;
 	MDT_INFO("Medut/ice: running the connectivity checks while the call"
@@ -2016,13 +2029,7 @@ static int icea_updateh(struct mdt_mnat_sess *sess)
 			fire_connh_plain(m);
 			continue;
 		}
-		if (!icea_sdp_peer_supports_ice(m->cur, m->sdpm)) {
-			MDT_WARN("Medut/ice: '%s': ICE mismatch — using the"
-				" signalled address\n", sdp_media_name(m->sdpm));
-			fire_connh_plain(m);
-			media_write_sdp(s, m);
-			continue;
-		}
+		media_add_default_dest(m);
 	}
 
 	if (s->await_answer) {

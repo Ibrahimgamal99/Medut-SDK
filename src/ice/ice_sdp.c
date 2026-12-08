@@ -190,13 +190,8 @@ int icea_sdp_write_local(struct icea_gen *gen, struct sdp_session *sdp,
 					     gen->lpwd);
 	}
 
-	/* RFC 8445 §5.1: the peer's connection address was not one of its
-	 * candidates — tell it so and offer nothing to pair against. */
-	if (gen->mismatch) {
-		sdp_media_del_lattr(sdpm, ice_attr_cand);
-		sdp_media_del_lattr(sdpm, ice_attr_remote_cand);
-		return sdp_media_set_lattr(sdpm, true, ice_attr_mismatch, NULL);
-	}
+	/* Never a=ice-mismatch: a peer c= outside its candidates is checked
+	 * as one of them instead (icea_sdp_add_default_dest). */
 	sdp_media_del_lattr(sdpm, ice_attr_mismatch);
 
 	sdp_media_del_lattr(sdpm, ice_attr_cand);
@@ -358,32 +353,65 @@ int icea_sdp_read_remote(struct icea_gen *gen, struct sdp_session *sdp,
 }
 
 
+/* A peer that answered a=ice-mismatch found our c= outside our candidates
+ * and will not run ICE on the stream, whatever else it sent. */
 bool icea_sdp_peer_has_ice(const struct icea_gen *gen)
 {
-	return gen && gen->rufrag && gen->rpwd;
+	return gen && !gen->mismatch && gen->rufrag && gen->rpwd;
 }
 
 
-bool icea_sdp_peer_supports_ice(struct icea_gen *gen,
-				const struct sdp_media *sdpm)
+/* RFC 8839's "ICE mismatch" rule (RFC 5245 §5.1 before it) has an agent
+ * drop ICE when the c=/m= default destination is not one of the peer's
+ * candidates.  Browsers ignore c= for ICE (JSEP), so a server that rewrites
+ * its candidates but not c= (Asterisk's ice_host_candidate, an ice_acl that
+ * drops the private host) works with them — and was silent with us, plain
+ * media to an RFC 1918 c= only the server's LAN can reach (2026-11-30).
+ *
+ * So the default destination joins the candidates instead, at the lowest
+ * priority, and the checks decide.  That still covers the case the rule was
+ * written for, an ALG that rewrote c= but not the candidates: the check to
+ * c= reaches the peer through it.  A c= of 0.0.0.0 (the trickle
+ * placeholder) promises nothing and adds nothing.  Returns how many
+ * candidates this added — 0 when c= already is one, or on a second call. */
+unsigned icea_sdp_add_default_dest(struct icea_gen *gen,
+				   const struct sdp_media *sdpm)
 {
-	const struct sa *raddr;
+	struct sa dest[ICEA_MAX_COMP];
+	unsigned n = 0;
 
 	if (!gen || !sdpm || !icea_sdp_peer_has_ice(gen))
-		return false;
+		return 0;
 
-	/* RFC 8445 §5.1 (ICE mismatch): the default destination in c=/m=
-	 * has to be one of the candidates, unless it is the trickle
-	 * placeholder 0.0.0.0:9 which promises nothing. */
-	raddr = sdp_media_raddr(sdpm);
-	if (!raddr || !sa_isset(raddr, SA_ADDR))
-		return true;
+	if (sdp_media_raddr(sdpm))
+		dest[0] = *sdp_media_raddr(sdpm);
+	else
+		sa_init(&dest[0], AF_UNSPEC);
+	if (gen->ncomp > 1)
+		sdp_media_raddr_rtcp(sdpm, &dest[1]);
 
-	if (icea_cand_find(&gen->rcandl, 1, raddr))
-		return true;
+	for (unsigned i = 0; i < gen->ncomp && i < ICEA_MAX_COMP; i++) {
+		unsigned compid = i + 1;
 
-	ICEA_DEBUG(gen, "ice[gen %u]: ICE mismatch: c= %J is not a remote"
-		   " candidate\n", gen->seq, raddr);
-	gen->mismatch = true;
-	return false;
+		if (!sa_isset(&dest[i], SA_ALL) ||
+		    icea_cand_find(&gen->rcandl, compid, &dest[i]))
+			continue;
+
+		/* type preference 0, local preference 0: below every
+		 * candidate the peer did list */
+		if (!icea_cand_add_prflx_remote(gen, compid,
+				ice_cand_calc_prio(ICE_CAND_TYPE_RELAY, 0,
+						   compid), &dest[i]))
+			continue;
+
+		ICEA_DEBUG(gen, "ice[gen %u]: ICE mismatch: c= %J {%u} is not"
+			   " a remote candidate — checking it as one\n",
+			   gen->seq, &dest[i], compid);
+		n++;
+	}
+
+	if (n)
+		gen->remote_ready = gen->rufrag && gen->rpwd;
+
+	return n;
 }

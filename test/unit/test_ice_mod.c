@@ -574,6 +574,46 @@ static void test_restart_answer_after_local_apply(void)
 }
 
 
+/* The 2026-11-30 server: the answer's c= is an address outside its own
+ * candidate list (its RFC 1918 address, candidates rewritten to the public
+ * one).  We used to call that an ICE mismatch, drop ICE and send plain media
+ * to c= — silence, where a browser ignores c= and connects.  Now c= is
+ * checked as one more candidate and the listed one carries the call.
+ * TEST-NET-1 stands in for the unreachable c=: nothing leaves the host. */
+static void test_answer_cline_outside_candidates(void)
+{
+	struct side a, b;
+	struct side *ab[2] = { &a, &b };
+	struct sa cline, vpeer, l, r;
+
+	fprintf(stderr, "===== test_answer_cline_outside_candidates =====\n");
+	CHECK(0 == side_init(&a, MDT_CALL_OUTGOING));
+	CHECK(0 == side_init(&b, MDT_CALL_ESTABLISHED));
+	CHECK(0 == side_attach(&a, true));
+	CHECK(run_until(estab_once, &a, 2000));      /* A's offer released */
+	CHECK(0 == sdp_transfer(&a, &b, true));
+	CHECK(0 == side_attach(&b, false));
+	CHECK(run_until(estab_once, &b, 2000));      /* B gathered */
+	CHECK(0 == vt()->updateh(b.sess));           /* B answers */
+
+	sa_set_str(&cline, "192.0.2.10", sa_port(&b.laddr));
+	sdp_media_set_laddr(b.sdpm, &cline);
+	CHECK(0 == sdp_transfer(&b, &a, false));
+	CHECK(0 == vt()->updateh(a.sess));           /* A applies the answer */
+
+	CHECK(run_until(both_completed, ab, 4000));
+	CHECK(bsdk_ice_call_active(&a.call));        /* an ICE call, not plain */
+	sa_set_str(&vpeer, ICEA_VPEER_V4, ICEA_VPEER_PORT);
+	CHECK(run_until(connh_fired, &a, 1000));
+	CHECK(sa_cmp(&a.connh_raddr, &vpeer, SA_ALL));
+	CHECK(bsdk_ice_call_selected(&a.call, &l, &r, NULL, NULL, NULL, NULL));
+	CHECK(sa_cmp(&r, &b.laddr, SA_ALL));         /* the listed candidate */
+
+	side_close(&a);
+	side_close(&b);
+}
+
+
 static void test_plain_rtp_peer(void)
 {
 	/* B has no ICE at all: A must start media on the signalled address
@@ -955,6 +995,7 @@ int main(void)
 	test_full_call_virtual_peer();
 	test_restart_contract();
 	test_restart_answer_after_local_apply();
+	test_answer_cline_outside_candidates();
 	test_plain_rtp_peer();
 	test_incoming_holds_connh_until_answer();
 	test_incoming_connh_when_checks_conclude_after_answer();

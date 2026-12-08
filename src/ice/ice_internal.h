@@ -326,7 +326,7 @@ struct icea_gen {
 	bool remote_ready;              /* rufrag, rpwd and ≥1 remote candidate */
 	bool gathered;
 	bool checking;
-	bool mismatch;                  /* peer's c= not among its candidates   */
+	bool mismatch;                  /* peer sent a=ice-mismatch             */
 	unsigned ncomp;                 /* 1 with rtcp-mux, else 2              */
 	struct list portl, lcandl, rcandl, pairl, pingl;   /* owned            */
 	struct icea_pair *selected[ICEA_MAX_COMP];          /* borrowed         */
@@ -380,8 +380,8 @@ int  icea_sdp_write_local(struct icea_gen *gen, struct sdp_session *sdp,
 			  struct sdp_media *sdpm, bool session_creds);
 int  icea_sdp_read_remote(struct icea_gen *gen, struct sdp_session *sdp,
 			  struct sdp_media *sdpm, bool *ufrag_changed);
-bool icea_sdp_peer_supports_ice(struct icea_gen *gen,
-				const struct sdp_media *sdpm);
+unsigned icea_sdp_add_default_dest(struct icea_gen *gen,
+				   const struct sdp_media *sdpm);
 bool icea_sdp_peer_has_ice(const struct icea_gen *gen);
 int  icea_cand_attr_decode(struct ice_cand_attr *cand, const char *val);
 void icea_sdp_clear_local(struct sdp_media *sdpm);

@@ -263,7 +263,8 @@ static void test_remote_asterisk(void)
 	sa_set_str(&a, "172.16.11.52", 17654);
 	CHECK(icea_cand_find(&gen->rcandl, 1, &a) != NULL);
 	CHECK(icea_sdp_peer_has_ice(gen));
-	CHECK(icea_sdp_peer_supports_ice(gen, m));   /* c= is a candidate */
+	CHECK(0 == icea_sdp_add_default_dest(gen, m));   /* c= is a candidate */
+	CHECK(list_count(&gen->rcandl) == 2);
 	CHECK(!gen->mismatch);
 
 	/* A second answer with new credentials is a restart */
@@ -331,9 +332,10 @@ static void test_remote_browser(void)
 	CHECK(list_count(&gen->rcandl) == 2);     /* mDNS and TCP skipped */
 	CHECK(gen->renomination);                 /* session-level option */
 	CHECK(!gen->rlite);
-	/* c=0.0.0.0 promises nothing: not a mismatch */
-	CHECK(icea_sdp_peer_supports_ice(gen, m));
-	CHECK(!gen->mismatch);
+	/* c=0.0.0.0 promises nothing: not a mismatch, nothing added */
+	CHECK(0 == icea_sdp_add_default_dest(gen, m));
+	CHECK(list_count(&gen->rcandl) == 2);
+	CHECK(icea_sdp_peer_has_ice(gen));
 
 	/* srflx sorts below host */
 	{
@@ -375,7 +377,7 @@ static void test_remote_lite_session_creds(void)
 	CHECK(gen->rlite);
 	CHECK(gen->rufrag && 0 == strcmp(gen->rufrag, "k7Yq"));   /* session */
 	CHECK(list_count(&gen->rcandl) == 1);   /* comp 2 dropped, ncomp = 1 */
-	CHECK(icea_sdp_peer_supports_ice(gen, m));
+	CHECK(0 == icea_sdp_add_default_dest(gen, m));
 
 	mem_deref(sdp);
 	mem_deref(gen);
@@ -404,18 +406,116 @@ static void test_remote_media_override_and_mismatch(void)
 	struct icea_gen *gen = make_gen(ICE_ROLE_CONTROLLING, 1, &us, &port);
 	struct sdp_media *m = NULL;
 	struct sdp_session *sdp = make_sdp(&m);
+	struct icea_cand *rc, *host;
+	struct sa a;
 
 	CHECK(0 == decode_remote(sdp, override_answer));
 	CHECK(0 == icea_sdp_read_remote(gen, sdp, m, NULL));
 	CHECK(gen->rufrag && 0 == strcmp(gen->rufrag, "medialevel"));
 	CHECK(gen->rpwd && 0 == strcmp(gen->rpwd, "mediapwd_mediapwd_mediapwd"));
 
-	/* c= 203.0.113.60:40000 is not a candidate (.61 is) → mismatch */
-	CHECK(!icea_sdp_peer_supports_ice(gen, m));
-	CHECK(gen->mismatch);
+	CHECK(list_count(&gen->rcandl) == 1);
+
+	/* c= 203.0.113.60:40000 is not a candidate (.61 is): an ICE mismatch.
+	 * Browsers ignore c= and run ICE; we used to drop ICE and send plain
+	 * media to c= (2026-11-30: silent against a server whose c= was its
+	 * RFC 1918 address).  Now c= is checked as one more candidate. */
+	CHECK(1 == icea_sdp_add_default_dest(gen, m));
+	CHECK(list_count(&gen->rcandl) == 2);
+	sa_set_str(&a, "203.0.113.60", 40000);
+	rc = icea_cand_find(&gen->rcandl, 1, &a);
+	CHECK(rc != NULL);
+	CHECK(rc && list_tail(&gen->rcandl)->data == rc);  /* lowest priority */
+	CHECK(gen->remote_ready);
+	CHECK(!gen->mismatch);
+	CHECK(0 == icea_sdp_add_default_dest(gen, m));     /* added once */
+	CHECK(list_count(&gen->rcandl) == 2);
+
+	/* it pairs with ours like any listed candidate */
+	sa_set_str(&a, "10.0.0.5", 6000);
+	host = icea_cand_add_local(gen, ICE_CAND_TYPE_HOST, 1, port, NULL, &a,
+				   65535);
+	CHECK(host != NULL);
+	CHECK(0 == icea_pair_form(gen));
+	CHECK(rc && host && icea_pair_find(gen, host, rc) != NULL);
+	CHECK(list_count(&gen->pairl) == 2);
+
+	/* and our SDP carries candidates, never a=ice-mismatch */
 	CHECK(0 == icea_sdp_write_local(gen, sdp, m, false));
-	CHECK(sdp_contains(sdp, "a=ice-mismatch"));
-	CHECK(!sdp_contains(sdp, "a=candidate:"));
+	CHECK(!sdp_contains(sdp, "a=ice-mismatch"));
+	CHECK(sdp_contains(sdp, "a=candidate:"));
+
+	mem_deref(sdp);
+	mem_deref(gen);
+	mem_deref(us);
+}
+
+
+/* Without rtcp-mux the RTCP default destination (port + 1, or a=rtcp) is
+ * checked too; and a peer whose only candidates we cannot use (mDNS) still
+ * gets checked on its c= instead of a stream that never starts. */
+static void test_mismatch_rtcp_and_unusable_cands(void)
+{
+	struct udp_sock *us = NULL;
+	struct icea_port *port = NULL;
+	struct icea_gen *gen = make_gen(ICE_ROLE_CONTROLLING, 2, &us, &port);
+	struct sdp_media *m = NULL;
+	struct sdp_session *sdp = make_sdp(&m);
+	static const char body[] =
+		"v=0\r\no=- 1 1 IN IP4 192.168.10.10\r\ns=-\r\n"
+		"c=IN IP4 192.168.10.10\r\nt=0 0\r\n"
+		"m=audio 12000 UDP/TLS/RTP/SAVPF 0\r\n"
+		"a=ice-ufrag:uf\r\n"
+		"a=ice-pwd:pwpwpwpwpwpwpwpwpwpwpwpw\r\n"
+		"a=candidate:1 1 udp 2122194687 abcd-ef.local 12000 typ host\r\n"
+		"a=sendrecv\r\n";
+	struct sa a;
+
+	CHECK(0 == decode_remote(sdp, body));
+	CHECK(0 == icea_sdp_read_remote(gen, sdp, m, NULL));
+	CHECK(list_isempty(&gen->rcandl));
+	CHECK(!gen->remote_ready);
+
+	CHECK(2 == icea_sdp_add_default_dest(gen, m));
+	CHECK(gen->remote_ready);
+	sa_set_str(&a, "192.168.10.10", 12000);
+	CHECK(icea_cand_find(&gen->rcandl, 1, &a) != NULL);
+	sa_set_str(&a, "192.168.10.10", 12001);
+	CHECK(icea_cand_find(&gen->rcandl, 2, &a) != NULL);
+
+	/* a re-read of the same SDP keeps it ready */
+	CHECK(0 == icea_sdp_read_remote(gen, sdp, m, NULL));
+	CHECK(gen->remote_ready);
+
+	mem_deref(sdp);
+	mem_deref(gen);
+	mem_deref(us);
+}
+
+
+/* A peer that answers a=ice-mismatch will not run ICE on the stream. */
+static void test_peer_says_mismatch(void)
+{
+	struct udp_sock *us = NULL;
+	struct icea_port *port = NULL;
+	struct icea_gen *gen = make_gen(ICE_ROLE_CONTROLLING, 1, &us, &port);
+	struct sdp_media *m = NULL;
+	struct sdp_session *sdp = make_sdp(&m);
+	static const char body[] =
+		"v=0\r\no=- 1 1 IN IP4 203.0.113.80\r\ns=-\r\n"
+		"c=IN IP4 203.0.113.80\r\nt=0 0\r\n"
+		"a=ice-ufrag:uf\r\n"
+		"a=ice-pwd:pwpwpwpwpwpwpwpwpwpwpwpw\r\n"
+		"m=audio 5004 UDP/TLS/RTP/SAVPF 0\r\n"
+		"a=ice-mismatch\r\n"
+		"a=sendrecv\r\n";
+
+	CHECK(0 == decode_remote(sdp, body));
+	CHECK(0 == icea_sdp_read_remote(gen, sdp, m, NULL));
+	CHECK(gen->mismatch);
+	CHECK(!icea_sdp_peer_has_ice(gen));
+	CHECK(0 == icea_sdp_add_default_dest(gen, m));
+	CHECK(!gen->remote_ready);
 
 	mem_deref(sdp);
 	mem_deref(gen);
@@ -438,7 +538,7 @@ static void test_no_ice_peer(void)
 	CHECK(0 == decode_remote(sdp, plain));
 	CHECK(0 == icea_sdp_read_remote(gen, sdp, m, NULL));
 	CHECK(!icea_sdp_peer_has_ice(gen));
-	CHECK(!icea_sdp_peer_supports_ice(gen, m));
+	CHECK(0 == icea_sdp_add_default_dest(gen, m));
 	CHECK(!gen->mismatch);          /* no ICE at all is not a mismatch */
 	CHECK(!gen->remote_ready);
 
@@ -524,6 +624,8 @@ int main(void)
 	test_remote_browser();
 	test_remote_lite_session_creds();
 	test_remote_media_override_and_mismatch();
+	test_mismatch_rtcp_and_unusable_cands();
+	test_peer_says_mismatch();
 	test_no_ice_peer();
 	test_prflx_and_redund();
 	test_relay_only_policy();
