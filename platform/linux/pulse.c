@@ -233,15 +233,23 @@ struct paconn_st *paconn_get(void)
 }
 
 
+/* The device-list query's operation is ours to release once it ends, however
+ * it ends.  It ends CANCELLED when the context goes away first — an
+ * medut_shutdown() within milliseconds of init — and was leaked then. */
 static void dev_info_notify_cb(pa_operation *op, void *arg)
 {
 	(void) arg;
 
-	if (pa_operation_get_state(op) != PA_OPERATION_DONE)
-		return;
+	switch (pa_operation_get_state(op)) {
 
-	pa_operation_cancel(op);
-	pa_operation_unref(op);
+	case PA_OPERATION_DONE:
+	case PA_OPERATION_CANCELLED:
+		pa_operation_unref(op);
+		break;
+
+	default:
+		break;
+	}
 }
 
 
