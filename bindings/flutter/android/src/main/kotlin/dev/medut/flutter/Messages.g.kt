@@ -1931,7 +1931,12 @@ interface MedutHostApi {
   fun accountPublishPresence(accountId: String, status: Long)
   fun accountSubscribePresence(accountId: String, uri: String)
   fun accountUnsubscribePresence(accountId: String, uri: String)
-  fun accountCall(accountId: String, uri: String): CallMessage
+  /**
+   * [headers] go on this call's INVITE only, after the account's own
+   * (Kotlin Account.call(uri, headers), Swift call(_:headers:),
+   * medut_call_invite_with_headers); empty is the plain call.
+   */
+  fun accountCall(accountId: String, uri: String, headers: Map<String, String>): CallMessage
   fun callAnswer(callId: String)
   fun callHangup(callId: String)
   fun callReject(callId: String, statusCode: Long, reason: String?)
@@ -2470,8 +2475,9 @@ interface MedutHostApi {
             val args = message as List<Any?>
             val accountIdArg = args[0] as String
             val uriArg = args[1] as String
+            val headersArg = args[2] as Map<String, String>
             val wrapped: List<Any?> = try {
-              listOf(api.accountCall(accountIdArg, uriArg))
+              listOf(api.accountCall(accountIdArg, uriArg, headersArg))
             } catch (exception: Throwable) {
               MessagesPigeonUtils.wrapError(exception)
             }

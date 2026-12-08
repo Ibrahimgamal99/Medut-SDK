@@ -2550,14 +2550,17 @@ class MedutHostApi {
     ;
   }
 
-  Future<CallMessage> accountCall(String accountId, String uri) async {
+  /// [headers] go on this call's INVITE only, after the account's own
+  /// (Kotlin Account.call(uri, headers), Swift call(_:headers:),
+  /// medut_call_invite_with_headers); empty is the plain call.
+  Future<CallMessage> accountCall(String accountId, String uri, Map<String, String> headers) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.medut.MedutHostApi.accountCall$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[accountId, uri]);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[accountId, uri, headers]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(

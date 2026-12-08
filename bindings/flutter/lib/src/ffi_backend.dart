@@ -891,14 +891,33 @@ class FfiBackend implements MedutHostApi {
         'medut_account_unsubscribe_presence'));
   }
 
+  /// [headers] go on the call's INVITE only, after the account's own
+  /// (`medut_call_invite_with_headers`); empty is `medut_call_invite`.
   @override
-  Future<CallMessage> accountCall(String accountId, String uri) async {
-    final h = _account(accountId, 'medut_call_invite');
+  Future<CallMessage> accountCall(
+      String accountId, String uri, Map<String, String> headers) async {
+    final op = headers.isEmpty
+        ? 'medut_call_invite'
+        : 'medut_call_invite_with_headers';
+    final h = _account(accountId, op);
     final id = using((arena) {
       final out = arena<Pointer<c.medut_call>>();
-      _check(_b.medut_call_invite(h, _cstr(uri, arena), out),
-          'medut_call_invite');
-      if (out.value == nullptr) throw _error(-2, 'medut_call_invite');
+      if (headers.isEmpty) {
+        _check(_b.medut_call_invite(h, _cstr(uri, arena), out), op);
+      } else {
+        final list = arena<c.medut_header_t>(headers.length);
+        var i = 0;
+        for (final e in headers.entries) {
+          list[i].name = _cstr(e.key, arena);
+          list[i].value = _cstr(e.value, arena);
+          i++;
+        }
+        _check(
+            _b.medut_call_invite_with_headers(
+                h, _cstr(uri, arena), list, headers.length, out),
+            op);
+      }
+      if (out.value == nullptr) throw _error(-2, op);
       return _trackCall(out.value,
           account: h, isOutgoing: true, remoteUri: uri, state: 0);
     });

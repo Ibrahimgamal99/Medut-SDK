@@ -324,9 +324,19 @@ class Account {
     return regState;
   }
 
-  /// Start an outgoing call.
-  Future<Call> call(String uri) async =>
-      _sdk._trackCall(await _run('call', (a) => a.accountCall(id, uri)));
+  /// Start an outgoing call. [headers] go on its INVITE only (say
+  /// `{'X-Caller-ID': '+20…'}`), after the account's own ([addHeader]);
+  /// later in-dialog requests do not carry them (that is [Call.addHeader]).
+  /// Each name must be a SIP token (at most 64 characters), each value one
+  /// line (at most 1024), at most 16 headers; anything else fails with
+  /// a [MedutException] ([MedutError.invalidArgument]) and nothing is sent.
+  ///
+  /// The RINGING state of an outgoing call carries its provisional response
+  /// in `reason`: "180 Ringing" (the far end rings) or "183 Session
+  /// Progress" (early media only, which a carrier announcement uses too).
+  Future<Call> call(String uri, {Map<String, String> headers = const {}}) async =>
+      _sdk._trackCall(
+          await _run('call', (a) => a.accountCall(id, uri, headers)));
 
   /// Override the retry/backoff policy; [maxAttempts] 0 = retry forever.
   Future<void> setRetryPolicy({

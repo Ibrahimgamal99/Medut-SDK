@@ -244,8 +244,8 @@ public class MedutPlugin: NSObject, FlutterPlugin, MedutHostApi {
         try sdk { try account(accountId).unsubscribePresence(uri) }
     }
 
-    func accountCall(accountId: String, uri: String) throws -> CallMessage {
-        try sdk { track(try account(accountId).call(uri)) }
+    func accountCall(accountId: String, uri: String, headers: [String: String]) throws -> CallMessage {
+        try sdk { track(try account(accountId).call(uri, headers: headers)) }
     }
 
     // ── Calls ────────────────────────────────────────────────────────────

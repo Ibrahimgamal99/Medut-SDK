@@ -274,8 +274,9 @@ class MedutPlugin : FlutterPlugin, MedutHostApi {
     override fun accountUnsubscribePresence(accountId: String, uri: String) =
         sdk { account(accountId).unsubscribePresence(uri) }
 
-    override fun accountCall(accountId: String, uri: String): CallMessage =
-        sdk { track(account(accountId).call(uri)) }
+    override fun accountCall(
+        accountId: String, uri: String, headers: Map<String, String>,
+    ): CallMessage = sdk { track(account(accountId).call(uri, headers)) }
 
     // ── Calls ────────────────────────────────────────────────────────────
 

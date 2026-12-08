@@ -2090,7 +2090,10 @@ protocol MedutHostApi {
   func accountPublishPresence(accountId: String, status: Int64) throws
   func accountSubscribePresence(accountId: String, uri: String) throws
   func accountUnsubscribePresence(accountId: String, uri: String) throws
-  func accountCall(accountId: String, uri: String) throws -> CallMessage
+  /// [headers] go on this call's INVITE only, after the account's own
+  /// (Kotlin Account.call(uri, headers), Swift call(_:headers:),
+  /// medut_call_invite_with_headers); empty is the plain call.
+  func accountCall(accountId: String, uri: String, headers: [String: String]) throws -> CallMessage
   func callAnswer(callId: String) throws
   func callHangup(callId: String) throws
   func callReject(callId: String, statusCode: Int64, reason: String?) throws
@@ -2554,14 +2557,18 @@ class MedutHostApiSetup {
     } else {
       accountUnsubscribePresenceChannel.setMessageHandler(nil)
     }
+    /// [headers] go on this call's INVITE only, after the account's own
+    /// (Kotlin Account.call(uri, headers), Swift call(_:headers:),
+    /// medut_call_invite_with_headers); empty is the plain call.
     let accountCallChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.medut.MedutHostApi.accountCall\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
       accountCallChannel.setMessageHandler { message, reply in
         let args = message as! [Any?]
         let accountIdArg = args[0] as! String
         let uriArg = args[1] as! String
+        let headersArg = args[2] as! [String: String]
         do {
-          let result = try api.accountCall(accountId: accountIdArg, uri: uriArg)
+          let result = try api.accountCall(accountId: accountIdArg, uri: uriArg, headers: headersArg)
           reply(wrapResult(result))
         } catch {
           reply(wrapError(error))

@@ -100,6 +100,12 @@ void main() {
     account.events.listen((ev) {
       if (ev is RegStateEvent) regs.add(ev);
     });
+    // Per-call INVITE headers: one that is not a SIP token is refused before
+    // anything is sent (medut_call_invite_with_headers).
+    await expectLater(
+        account.call('sip:bob@192.0.2.1', headers: const {'Not A Token': 'x'}),
+        throwsCode('INVALID_ARGUMENT'));
+    expect(sdk.calls, isEmpty);
     await account.setRetryPolicy(initialMs: 200, maxMs: 1000, backoff: 1.5);
     await account.setReliableProvisional(ReliableProvisionalMode.enabled);
     await account.register();

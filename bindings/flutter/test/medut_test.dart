@@ -244,10 +244,24 @@ void main() {
     native.on('callHangup', (_) => null);
 
     final call = await account.call('sip:bob@pbx');
-    expect(native.args['accountCall'], ['a1', 'sip:bob@pbx']);
+    expect(native.args['accountCall'], ['a1', 'sip:bob@pbx', <String, String>{}]);
     expect(sdk.calls.single, same(call));
     await call.hangup();
     expect(native.args['callHangup'], ['c9']);
+  });
+
+  test('per-call INVITE headers reach the native SDK', () async {
+    final (sdk, account) = await startWithAccount();
+    native.on('accountCall', (_) => _call('c9', CallState.calling));
+
+    final call = await account.call('sip:bob@pbx',
+        headers: const {'X-Caller-ID': '1000'});
+    expect(native.args['accountCall'], [
+      'a1',
+      'sip:bob@pbx',
+      {'X-Caller-ID': '1000'},
+    ]);
+    expect(sdk.calls.single, same(call));
   });
 
   test('registration events update the account state', () async {

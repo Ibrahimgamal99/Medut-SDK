@@ -607,6 +607,53 @@ class MedutBindings {
         )
       >();
 
+  /// medut_call_invite() whose INVITE also carries headers of its own, after
+  /// the account's (medut_account_add_header()): a per-call hint to the PBX,
+  /// such as the caller ID the user picked for this call.  Only this call's
+  /// INVITE carries them (and its re-sends for authentication), not the
+  /// account's other requests.  `count` 0 is medut_call_invite().
+  ///
+  /// @param headers  `count` headers; each name a SIP token (RFC 3261 25.1) of
+  /// at most 64 characters, each value at most 1024 with no
+  /// CR, LF or other control character.
+  /// @param count    At most 16.
+  /// @return MEDUT_OK, MEDUT_ERR_INVAL for a NULL argument, a header name or
+  /// value that breaks those rules, or more than 16 headers; else as
+  /// medut_call_invite().
+  int medut_call_invite_with_headers(
+    medut_account_handle_t acct,
+    ffi.Pointer<ffi.Char> uri,
+    ffi.Pointer<medut_header_t> headers,
+    int count,
+    ffi.Pointer<medut_call_handle_t> out,
+  ) {
+    return _medut_call_invite_with_headers(acct, uri, headers, count, out);
+  }
+
+  late final _medut_call_invite_with_headersPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int Function(
+            medut_account_handle_t,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<medut_header_t>,
+            ffi.Size,
+            ffi.Pointer<medut_call_handle_t>,
+          )
+        >
+      >('medut_call_invite_with_headers');
+  late final _medut_call_invite_with_headers =
+      _medut_call_invite_with_headersPtr
+          .asFunction<
+            int Function(
+              medut_account_handle_t,
+              ffi.Pointer<ffi.Char>,
+              ffi.Pointer<medut_header_t>,
+              int,
+              ffi.Pointer<medut_call_handle_t>,
+            )
+          >();
+
   /// Answer an incoming call (received via MEDUT_EV_INCOMING_CALL).
   int medut_call_answer(medut_call_handle_t call) {
     return _medut_call_answer(call);
@@ -2026,7 +2073,8 @@ abstract class medut_reg_state_t {
 
   /// Terminal: the registration is down and the SDK has stopped trying.
   /// Either nothing it can retry will help (MEDUT_ERR_AUTH — wrong
-  /// credentials), the retry budget (`reg_retry_max_attempts`) ran out, or
+  /// credentials; MEDUT_ERR_TLS_CERT — the server's certificate was
+  /// rejected), the retry budget (`reg_retry_max_attempts`) ran out, or
   /// the app cancelled the retry itself.  Recovering needs the app:
   /// medut_account_retry_now(), or new credentials.
   static const int MEDUT_REG_FAILED = 3;
@@ -2358,6 +2406,12 @@ final class medut_ev_call_state_t extends ffi.Struct {
   @ffi.Int32()
   external int error;
 
+  /// The SIP status behind the state, "<code> <phrase>", when there is one:
+  /// the final response of a FAILED / ENDED call ("486 Busy Here"), and on
+  /// an outgoing call's RINGING the provisional response — "180 Ringing"
+  /// when the far end rings, "183 Session Progress" when only early media
+  /// flows (a carrier announcement rides on a 183 too).  RINGING can arrive
+  /// twice, a 183 then a 180, each with its own reason.  NULL otherwise.
   external ffi.Pointer<ffi.Char> reason;
 }
 
@@ -2897,7 +2951,8 @@ final class medut_config_t extends ffi.Struct {
   /// SIP domain is "pbx.internal").
   external ffi.Pointer<ffi.Char> sni_hostname;
 
-  /// SIP User-Agent header value
+  /// SIP User-Agent / Server header value;
+  /// NULL or "" = "Medut/<version>"
   external ffi.Pointer<ffi.Char> user_agent;
 
   /// NULL = auto-derived from server_url
@@ -3600,6 +3655,13 @@ typedef medut_account_iter_fnFunction =
     ffi.Void Function(medut_account_handle_t acct, ffi.Pointer<ffi.Void> arg);
 typedef Dartmedut_account_iter_fnFunction =
     void Function(medut_account_handle_t acct, ffi.Pointer<ffi.Void> arg);
+
+/// One SIP header: a token name and a one-line value.
+final class medut_header_t extends ffi.Struct {
+  external ffi.Pointer<ffi.Char> name;
+
+  external ffi.Pointer<ffi.Char> value;
+}
 
 /// Called once per active call by medut_call_foreach().
 typedef medut_call_iter_fn =

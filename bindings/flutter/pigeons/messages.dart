@@ -535,7 +535,11 @@ abstract class MedutHostApi {
   void accountPublishPresence(String accountId, int status);
   void accountSubscribePresence(String accountId, String uri);
   void accountUnsubscribePresence(String accountId, String uri);
-  CallMessage accountCall(String accountId, String uri);
+  /// [headers] go on this call's INVITE only, after the account's own
+  /// (Kotlin Account.call(uri, headers), Swift call(_:headers:),
+  /// medut_call_invite_with_headers); empty is the plain call.
+  CallMessage accountCall(
+      String accountId, String uri, Map<String, String> headers);
 
   // Calls
   void callAnswer(String callId);
