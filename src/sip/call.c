@@ -70,6 +70,8 @@ struct mdt_call {
 	struct mdt_menc_sess *mencs;  /**< Media encryption session state       */
 	int af;                   /**< Preferred Address Family             */
 	uint16_t scode;           /**< Termination status code              */
+	uint16_t progr_scode;     /**< Last provisional response (180, 183) */
+	char progr_reason[64];    /**< ... and its reason phrase            */
 	mdt_call_event_h *eh;         /**< Event handler                        */
 	mdt_call_dtmf_h *dtmfh;       /**< DTMF handler                         */
 	void *arg;                /**< Handler argument                     */
@@ -804,6 +806,17 @@ int mdt_call_alloc(struct mdt_call **callp, const struct mdt_config *cfg, struct
 	}
 
 	return err;
+}
+
+
+/* One more header on this call's INVITE (set before mdt_call_invite()). */
+int mdt_call_add_custom_hdr(struct mdt_call *call, const char *name,
+			     const char *value)
+{
+	if (!call || !name || !value)
+		return EINVAL;
+
+	return mdt_hdrs_add(&call->custom_hdrs, name, "%s", value);
 }
 
 
@@ -2177,6 +2190,13 @@ static void sipsess_progr_handler(const struct sip_msg *msg, void *arg)
 	if (msg->scode <= 100)
 		return;
 
+	/* Kept for the RINGING event: a 180 says the far end rings, a 183
+	 * only that early media flows (a carrier message rides on one), and
+	 * the event below is chosen by the SDP, not by which it was. */
+	call->progr_scode = msg->scode;
+	(void)pl_strcpy(&msg->reason, call->progr_reason,
+			sizeof(call->progr_reason));
+
 	/* check for 18x and content-type
 	 *
 	 * 1. start media-stream if application/sdp
@@ -2668,6 +2688,19 @@ bool mdt_call_peer_cancelled(const struct mdt_call *call)
 uint16_t mdt_call_scode(const struct mdt_call *call)
 {
 	return call ? call->scode : 0;
+}
+
+
+/* The last provisional response above 100 (180, 183, ...); 0 before one. */
+uint16_t mdt_call_progress_scode(const struct mdt_call *call)
+{
+	return call ? call->progr_scode : 0;
+}
+
+
+const char *mdt_call_progress_reason(const struct mdt_call *call)
+{
+	return call ? call->progr_reason : "";
 }
 
 

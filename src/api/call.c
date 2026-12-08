@@ -7,6 +7,7 @@
  */
 
 #include "bsdk.h"
+#include "sip_hdr_check.h"
 #include <math.h>
 
 static struct list s_calls;
@@ -297,6 +298,11 @@ typedef struct {
 	char                      uri[512];
 	medut_call_handle_t    *out;
 	int                       result;
+	/* This call's own headers (medut_call_invite_with_headers), borrowed:
+	 * the dispatch is synchronous. */
+	const char               *hdr_names[BSDK_CALL_HDRS_MAX];
+	const char               *hdr_values[BSDK_CALL_HDRS_MAX];
+	size_t                    nhdrs;
 } invite_ctx_t;
 
 static void invite_fn(void *arg)
@@ -321,7 +327,9 @@ static void invite_fn(void *arg)
 
 	/* The engine completes the dial string into a request URI (a bare
 	 * extension becomes user@domain — see mdt_call_connect()). */
-	ctx->result = mdt_call_connect(&ec, ctx->acct->ea, ctx->uri);
+	ctx->result = mdt_call_connect_hdrs(&ec, ctx->acct->ea, ctx->uri,
+					     ctx->hdr_names, ctx->hdr_values,
+					     ctx->nhdrs);
 	if (ctx->result)
 		return;
 	if (!ec) {
@@ -354,13 +362,34 @@ int medut_call_invite(medut_account_handle_t acct,
                          const char *uri,
                          medut_call_handle_t *out)
 {
-	if (!acct || !uri || !out)
+	return medut_call_invite_with_headers(acct, uri, NULL, 0, out);
+}
+
+int medut_call_invite_with_headers(medut_account_handle_t acct,
+                                     const char *uri,
+                                     const medut_header_t *headers,
+                                     size_t count,
+                                     medut_call_handle_t *out)
+{
+	if (!acct || !uri || !out || (count && !headers) ||
+	    count > BSDK_CALL_HDRS_MAX)
 		return MEDUT_ERR_INVAL;
 
 	/* Store the dial string as given. Completing it needs the account's
 	 * domain, which may only be read on re_main — invite_fn does it. */
 	invite_ctx_t ctx = {.acct = acct, .out = out, .result = 0};
 	str_ncpy(ctx.uri, uri, sizeof(ctx.uri));
+
+	/* Refused, not cleaned up: a line break in a header would end it early
+	 * and let the rest read as headers of their own (sip_hdr_check.h). */
+	for (size_t i = 0; i < count; i++) {
+		if (!bsdk_hdr_name_ok(headers[i].name) ||
+		    !bsdk_hdr_value_ok(headers[i].value))
+			return MEDUT_ERR_INVAL;
+		ctx.hdr_names[i]  = headers[i].name;
+		ctx.hdr_values[i] = headers[i].value;
+	}
+	ctx.nhdrs = count;
 
 	int err = bsdk_dispatch_sync(invite_fn, &ctx);
 	return err ? err : ctx.result;

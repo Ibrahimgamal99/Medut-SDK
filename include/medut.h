@@ -539,6 +539,14 @@ typedef struct {
 	medut_call_handle_t    call;
 	medut_call_state_t     state;
 	medut_error_t          error;
+	/**
+	 * The SIP status behind the state, "<code> <phrase>", when there is one:
+	 * the final response of a FAILED / ENDED call ("486 Busy Here"), and on
+	 * an outgoing call's RINGING the provisional response — "180 Ringing"
+	 * when the far end rings, "183 Session Progress" when only early media
+	 * flows (a carrier announcement rides on a 183 too).  RINGING can arrive
+	 * twice, a 183 then a 180, each with its own reason.  NULL otherwise.
+	 */
 	const char              *reason;
 } medut_ev_call_state_t;
 
@@ -1773,6 +1781,33 @@ MEDUT_EXPORT medut_reg_state_t medut_account_get_reg_state(
 MEDUT_EXPORT int medut_call_invite(medut_account_handle_t acct,
                          const char *uri,
                          medut_call_handle_t *out);
+
+/** One SIP header: a token name and a one-line value. */
+typedef struct {
+	const char *name;
+	const char *value;
+} medut_header_t;
+
+/**
+ * medut_call_invite() whose INVITE also carries headers of its own, after
+ * the account's (medut_account_add_header()): a per-call hint to the PBX,
+ * such as the caller ID the user picked for this call.  Only this call's
+ * INVITE carries them (and its re-sends for authentication), not the
+ * account's other requests.  `count` 0 is medut_call_invite().
+ *
+ * @param headers  `count` headers; each name a SIP token (RFC 3261 25.1) of
+ *                 at most 64 characters, each value at most 1024 with no
+ *                 CR, LF or other control character.
+ * @param count    At most 16.
+ * @return MEDUT_OK, MEDUT_ERR_INVAL for a NULL argument, a header name or
+ *         value that breaks those rules, or more than 16 headers; else as
+ *         medut_call_invite().
+ */
+MEDUT_EXPORT int medut_call_invite_with_headers(medut_account_handle_t acct,
+                                                    const char *uri,
+                                                    const medut_header_t *headers,
+                                                    size_t count,
+                                                    medut_call_handle_t *out);
 
 /** Answer an incoming call (received via MEDUT_EV_INCOMING_CALL). */
 MEDUT_EXPORT int medut_call_answer(medut_call_handle_t call);

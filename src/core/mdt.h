@@ -165,6 +165,11 @@ int  mdt_message_send(struct mdt_ua *ea, const char *to_uri,
  * completes it into a request URI.  On success *ecp is the new call. */
 int  mdt_call_connect(struct mdt_call **ecp, struct mdt_ua *ea,
                       const char *dial);
+/* mdt_call_connect() whose INVITE also carries `n` headers of its own
+ * (names[i]: values[i]), after the account's.  Checked by the caller. */
+int  mdt_call_connect_hdrs(struct mdt_call **ecp, struct mdt_ua *ea,
+                           const char *dial, const char *const *names,
+                           const char *const *values, size_t n);
 int  mdt_call_answer(struct mdt_ua *ea, struct mdt_call *ec);
 /* scode 0 = engine default (BYE / 486 / CANCEL as the state requires). */
 void mdt_call_hangup(struct mdt_ua *ea, struct mdt_call *ec,

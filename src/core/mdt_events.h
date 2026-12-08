@@ -55,8 +55,11 @@ bool bsdk_tls_verify_host(const char *host, bool *verify);
 /* A new incoming call on `acct`.  The SDK wraps `ec`. */
 void bsdk_ev_call_incoming(struct medut_account *acct, struct mdt_call *ec,
                            const char *peer_uri, const char *peer_name);
+/* `scode` / `reason`: the provisional response (180 Ringing, 183 Session
+ * Progress, ...), carried as the event's reason; 0 = none known. */
 void bsdk_ev_call_ringing(struct medut_call *lc,
-                          struct medut_account *acct);
+                          struct medut_account *acct,
+                          uint16_t scode, const char *reason);
 void bsdk_ev_call_established(struct medut_call *lc,
                               struct medut_account *acct);
 

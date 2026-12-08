@@ -60,6 +60,8 @@ int mdt_call_alloc(struct mdt_call **callp, const struct mdt_config *cfg, struct
 	       struct dnsc *dnsc,
 	       mdt_call_event_h *eh, void *arg);
 void mdt_call_set_custom_hdrs(struct mdt_call *call, const struct list *hdrs);
+int mdt_call_add_custom_hdr(struct mdt_call *call, const char *name,
+			     const char *value);
 int mdt_call_invite(struct mdt_call *call, const struct pl *paddr);
 int mdt_call_modify(struct mdt_call *call);
 void mdt_call_endf(struct mdt_call *call, uint16_t scode, const char *reason,
@@ -94,6 +96,8 @@ int mdt_call_transfer(struct mdt_call *call, const char *uri);
 int mdt_call_replace_transfer(struct mdt_call *call, struct mdt_call *source_call);
 bool mdt_call_peer_cancelled(const struct mdt_call *call);
 uint16_t mdt_call_scode(const struct mdt_call *call);
+uint16_t mdt_call_progress_scode(const struct mdt_call *call);
+const char *mdt_call_progress_reason(const struct mdt_call *call);
 enum mdt_call_state mdt_call_state(const struct mdt_call *call);
 void mdt_call_set_handlers(struct mdt_call *call, mdt_call_event_h *eh,
 		       mdt_call_dtmf_h *dtmfh, void *arg);

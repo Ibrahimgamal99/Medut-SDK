@@ -72,6 +72,7 @@ run reinit_test                 "-fsanitize=address"  a
 run thread_safety_test          "-fsanitize=thread"   a
 run event_queue_accounting_test ""                    so
 run push_contact_test           ""                    so
+run invite_headers_test         ""                    so
 run reconnect_state_test        ""                    so
 run reattach_shutdown_test      ""                    so
 

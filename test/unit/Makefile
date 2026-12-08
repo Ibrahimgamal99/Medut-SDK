@@ -3,7 +3,7 @@ CFLAGS  := -Wall -Wextra -std=c11 -O2 -g
 LDFLAGS := -lm
 
 TESTS := test_mos test_url_parser test_mwi_parser test_codec_str test_transport_str \
-         test_sip_status test_stats_loss
+         test_sip_status test_stats_loss test_hdr_check
 
 # test_ws_pin links the real src/api/ws_path.c, so it needs the libre headers
 # and libs a host build installs. Built only when that sysroot is present
@@ -56,6 +56,10 @@ test_sip_status: test_sip_status.c ../../src/api/sip_status.h
 
 # Includes src/api/stats_loss.h directly — free of libre, like sip_status.h.
 test_stats_loss: test_stats_loss.c ../../src/api/stats_loss.h
+	$(CC) $(CFLAGS) -o $@ $< $(LDFLAGS)
+
+# Includes src/api/sip_hdr_check.h directly — free of libre, like sip_status.h.
+test_hdr_check: test_hdr_check.c ../../src/api/sip_hdr_check.h
 	$(CC) $(CFLAGS) -o $@ $< $(LDFLAGS)
 
 # No --wrap: ws_path.c owns the public websock_connect/sip_dialog_route names

@@ -12,6 +12,7 @@
  * The consumer callback runs on the event thread — never on re_main.
  */
 
+#include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
 #include <math.h>
@@ -562,9 +563,13 @@ void bsdk_ev_call_incoming(struct medut_account *acct, struct mdt_call *ec,
 }
 
 /* 180, or 183 with SDP — alerting; early media may already be flowing, so
- * the consumer needs the same signal for both. */
+ * the consumer needs the same signal for both.  The reason tells them apart
+ * for an app that cares: "180 Ringing" is the far end ringing, "183 Session
+ * Progress" only early media (a carrier announcement rides on one too).  A
+ * 180 after a 183 is reported again, with its own reason. */
 void bsdk_ev_call_ringing(struct medut_call *lc,
-                          struct medut_account *acct)
+                          struct medut_account *acct,
+                          uint16_t scode, const char *reason)
 {
 	medut_event_t ev = {0};
 
@@ -574,7 +579,23 @@ void bsdk_ev_call_ringing(struct medut_call *lc,
 	ev.u.call_state.state   = MEDUT_CALL_RINGING;
 	if (lc) lc->state = MEDUT_CALL_RINGING;
 
-	bsdk_event_post(&ev);
+	if (scode < 100) {
+		bsdk_event_post(&ev);
+		return;
+	}
+
+	struct medut_queued_event *qev = bsdk_qev_alloc();
+	if (!qev) {
+		bsdk_event_post(&ev);
+		return;
+	}
+	memcpy(&qev->ev, &ev, sizeof(ev));
+	if (reason && *reason)
+		snprintf(qev->buf, sizeof(qev->buf), "%u %s", scode, reason);
+	else
+		snprintf(qev->buf, sizeof(qev->buf), "%u", scode);
+	qev->ev.u.call_state.reason = qev->buf;
+	bsdk_event_post_qev(qev);
 }
 
 void bsdk_ev_call_established(struct medut_call *lc,

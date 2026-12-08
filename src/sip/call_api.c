@@ -61,10 +61,12 @@ static void call_event_handler(struct mdt_call *call, enum mdt_call_event ev,
 			bsdk_ev_call_sdp(bsdk_call_find(call), true, false);
 		break;
 
-	/* 183 with SDP is reported as ringing, as 180 is. */
+	/* 183 with SDP is reported as ringing, as 180 is; the event's reason
+	 * says which it was ("180 Ringing" / "183 Session Progress"). */
 	case MDT_CALL_EVENT_RINGING:
 	case MDT_CALL_EVENT_PROGRESS:
-		bsdk_ev_call_ringing(lc, acct);
+		bsdk_ev_call_ringing(lc, acct, mdt_call_progress_scode(call),
+				     mdt_call_progress_reason(call));
 		break;
 
 	/* OUTGOING fires inside mdt_call_connect(), before the SDK has a
@@ -271,7 +273,8 @@ int mdt_call_accept(struct mdt_ua *ua, const struct sip_msg *msg)
 }
 
 static int connect_uri(struct mdt_call **callp, struct mdt_ua *ua,
-		       const char *req_uri)
+		       const char *req_uri, const char *const *names,
+		       const char *const *values, size_t nhdrs)
 {
 	struct mdt_call *call = NULL;
 	struct sip_addr addr;
@@ -292,6 +295,15 @@ static int connect_uri(struct mdt_call **callp, struct mdt_ua *ua,
 	if (err)
 		return err;
 
+	/* This call's own headers, after the account's (call_alloc). */
+	for (size_t i = 0; i < nhdrs; i++) {
+		err = mdt_call_add_custom_hdr(call, names[i], values[i]);
+		if (err) {
+			mem_deref(call);
+			return err;
+		}
+	}
+
 	err = mdt_call_invite(call, &pl);
 	if (err) {
 		mem_deref(call);
@@ -305,10 +317,17 @@ static int connect_uri(struct mdt_call **callp, struct mdt_ua *ua,
 int mdt_call_connect(struct mdt_call **ecp, struct mdt_ua *ea,
 		      const char *dial)
 {
+	return mdt_call_connect_hdrs(ecp, ea, dial, NULL, NULL, 0);
+}
+
+int mdt_call_connect_hdrs(struct mdt_call **ecp, struct mdt_ua *ea,
+			   const char *dial, const char *const *names,
+			   const char *const *values, size_t nhdrs)
+{
 	char *ruri = NULL;
 	int err;
 
-	if (!ecp || !ea || !dial)
+	if (!ecp || !ea || !dial || (nhdrs && (!names || !values)))
 		return EINVAL;
 
 	/* "sip:*43": the scheme without a host is dropped so the domain gets
@@ -320,7 +339,7 @@ int mdt_call_connect(struct mdt_call **ecp, struct mdt_ua *ea,
 	if (err)
 		return err;
 
-	err = connect_uri(ecp, ea, ruri);
+	err = connect_uri(ecp, ea, ruri, names, values, nhdrs);
 	if (err == EAFNOSUPPORT && ea->mnat) {
 		/* ICE could not gather on an address family this host lacks:
 		 * place the call without it, and give the account its ICE
@@ -328,7 +347,7 @@ int mdt_call_connect(struct mdt_call **ecp, struct mdt_ua *ea,
 		const struct mdt_mnat *keep = ea->mnat;
 
 		ea->mnat = NULL;
-		err = connect_uri(ecp, ea, ruri);
+		err = connect_uri(ecp, ea, ruri, names, values, nhdrs);
 		ea->mnat = keep;
 	}
 
