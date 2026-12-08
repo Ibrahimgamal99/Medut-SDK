@@ -50,6 +50,48 @@ Two things to get right, both on the server side:
   Pick one casing (lowercase by convention) and use it for both registration and
   dialling, or the registrar will not match the AOR.
 
+### Headers on one call's INVITE
+
+`medut_call_invite_with_headers()` places a call whose INVITE carries headers
+of its own, after the account's (`medut_account_add_header()`) — a per-call
+hint to the PBX, such as the caller ID the user picked for this call:
+
+```c
+medut_header_t hdrs[] = { { "X-Caller-ID", "+97145551234" } };
+medut_call_invite_with_headers(acct, "+971501234567", hdrs, 1, &call);
+```
+
+```kotlin
+account.call("+971501234567", mapOf("X-Caller-ID" to "+97145551234"))
+```
+
+```swift
+try account.call("+971501234567", headers: ["X-Caller-ID": "+97145551234"])
+```
+
+```dart
+await account.call('+971501234567', headers: {'X-Caller-ID': '+97145551234'});
+```
+
+The Flutter plugin passes the headers to the Kotlin and Swift SDKs over
+Pigeon on Android and iOS, and to the C library over dart:ffi on desktop.
+
+Only that call's INVITE carries them (and its re-send after an authentication
+challenge) — not the REGISTER, not the next call.  Each name must be a SIP token
+of at most 64 characters, each value a single line of at most 1024, at most 16
+headers; anything else is `MEDUT_ERR_INVAL` and nothing is sent (a line break
+would let a value forge headers of its own).
+
+### Ringing or early media
+
+An outgoing call's `RINGING` event carries the provisional response in its
+`reason`: `"180 Ringing"` when the far end rings, `"183 Session Progress"` when
+only early media flows — a carrier announcement ("the number you dialled is
+switched off") rides on a 183 too.  A PBX that sends 183 first and 180 once the
+phone rings produces two `RINGING` events, each with its own reason, so an app
+that shows "Ringing" or plays a local ringback only for a real ring checks for
+`180`.
+
 ## Incoming call
 
 ```c

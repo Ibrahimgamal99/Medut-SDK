@@ -1570,8 +1570,9 @@ class FfiBackend implements MedutHostApi {
     if (m.audioPtimeMs != null) r.audio_ptime_ms = m.audioPtimeMs!;
   }
 
-  /// medut_account_config_t has no init function: zero is its default,
-  /// except verify_tls, which the Dart AccountConfig always sends.
+  /// medut_account_config_t has no init function: zero is its default.
+  /// verify_tls is read only with verify_tls_set, so a null verifyTls
+  /// follows the global verifyServer.
   static void _fillAccountConfig(
       c.medut_account_config_t r, AccountConfigMessage m, Arena arena) {
     r.uri = _cstr(m.uri, arena);

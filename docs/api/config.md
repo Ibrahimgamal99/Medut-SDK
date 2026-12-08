@@ -148,6 +148,8 @@ as convenience only — it is applied straight after `init()`, not marshalled in
 | `opus.dtx` | `bool` | false | Discontinuous transmission: the encoder sends nothing in silence (packets of 2 bytes or less are dropped, the RTP timestamp keeps advancing, the first packet after the gap carries the marker) and the offer says `usedtx=1`. Our own switch — it does not wait for the peer's `usedtx` |
 | `opus.fec` | `bool` | true | In-band forward error correction: ask the peer for it, and send our own sized by `opus_expected_loss_pct`. `false` turns it off both ways |
 | `opus.stereo` | `bool` | false | Send and ask for stereo (false = mono both ways) |
+| `opus_application` | `medut_opus_application_t` | `VOIP` | Opus encoder application mode: `VOIP` (speech-tuned, `OPUS_SIGNAL_VOICE`, optimal in-band FEC), `AUDIO` (music / general audio), or `RESTRICTED_LOWDELAY` (lowest algorithmic lookahead ~2.5 ms; disables speech modes and FEC) |
+| `audio_ptime_ms` | `uint32_t` | 0 | Audio packetization time / frame duration in ms (0 = 20 ms; otherwise 10, 20, 40 or 60 — anything else makes `medut_init()` return `MEDUT_ERR_INVAL`). 40 ms halves RTP/UDP/IP/SRTP header overhead on degraded links; 10 ms lowers framing latency on clean links. Also scales internal playout buffer bounds |
 
 ### Jitter buffer
 

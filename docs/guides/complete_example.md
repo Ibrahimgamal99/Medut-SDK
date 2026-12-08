@@ -1144,7 +1144,7 @@ sdk.set_aec_suppression_level(0.6)    # tune aggressiveness (suppressor only)
 | Duplex | Half-duplex (ducks TX when RX loud) | Full-duplex (subtracts echo) |
 | Double-talk | One side goes quiet | Both parties heard |
 | Platform | All | Desktop only |
-| Build | None | `cmake -DMEDUT_WITH_WEBRTC_AEC=ON` + `libwebrtc-audio-processing-1-dev` |
+| Build | None | `cmake -DMEDUT_WITH_WEBRTC_AEC=ON` + `libwebrtc-audio-processing-1-dev` or `-2-dev` (1.x or 2.x) |
 
 > `AEC_WEBRTC` must be configured at init — switching between SUPPRESSOR and WEBRTC
 > at runtime returns `EINVAL`. Only `AEC_OFF ↔ init_mode` transitions are valid.

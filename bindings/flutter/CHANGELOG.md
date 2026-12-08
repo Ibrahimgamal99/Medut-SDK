@@ -1,5 +1,32 @@
 # Changelog
 
+## Unreleased
+
+Added:
+
+- `Account.call(uri, headers:)`: headers on this call's INVITE only, after
+  the account's own, for a per-call hint such as the caller ID the user
+  picked. It works on every platform: over Pigeon to the Kotlin and Swift
+  SDKs on Android and iOS, and to `medut_call_invite_with_headers` over
+  dart:ffi on desktop. A name that is not a SIP token, a value with a line
+  break, or more than 16 headers fails with `invalidArgument`.
+- `MedutConfig.opusApplication` (`OpusApplication.voip` default, `audio`,
+  `restrictedLowDelay`) and `MedutConfig.audioPtimeMs` (10, 20, 40 or 60).
+- The example app has a Tuning tab for the media settings.
+
+Changed:
+
+- Opus now encodes in VOIP mode by default (it was AUDIO); see
+  [docs/CHANGELOG.md](../../docs/CHANGELOG.md).
+- An outgoing call's `CallStateEvent` for `CallState.ringing` carries
+  `"180 Ringing"` or `"183 Session Progress"` in its reason.
+- The example app builds with Gradle 9.5.0, AGP 9.3.1 and Kotlin 2.4.20.
+
+Fixed:
+
+- iOS: accounts restored from the Keychain no longer force TLS verification
+  (`verifyTLSOverride`).
+
 ## 2.0.0 — 2026-11-05
 
 The native libraries underneath the plugin (the Kotlin SDK's `libmedut.so`,

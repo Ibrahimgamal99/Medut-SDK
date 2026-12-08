@@ -76,9 +76,11 @@ cfg.opus.cbr        = false;  // constant bitrate; false = VBR (default)
 cfg.opus.dtx        = true;   // discontinuous transmission (silence suppression)
 cfg.opus.fec        = true;   // in-band forward error correction
 cfg.opus.stereo     = false;  // stereo output; false = mono (default)
+cfg.opus_application = MEDUT_OPUS_APP_VOIP; // VOIP (default), AUDIO, or RESTRICTED_LOWDELAY
+cfg.audio_ptime_ms   = 20;    // 0 = 20 ms; 40 ms for degraded links, 10 ms for low latency
 ```
 
-All fields default to 0 / false / -1 (Opus encoder defaults). Only set what you need.
+All `cfg.opus` fields default to 0 / false / -1 (Opus encoder defaults), `opus_application` defaults to `MEDUT_OPUS_APP_VOIP` (with `OPUS_SIGNAL_VOICE`), and `audio_ptime_ms` defaults to 0 (20 ms). Only set what you need.
 
 ---
 
@@ -152,10 +154,10 @@ sdk.set_speaker_gain(-3.0)             # RX gain dB [-20, +20]; 0 = unity (bypas
 | Double-talk | One side goes quiet | Both parties heard |
 | CPU | Negligible | Moderate |
 | Platform | Desktop | Desktop Linux only |
-| Build | None | `cmake -DMEDUT_WITH_WEBRTC_AEC=ON` + `webrtc-audio-processing` 1.x headers (on by default when found) |
+| Build | None | `cmake -DMEDUT_WITH_WEBRTC_AEC=ON` + `webrtc-audio-processing` 1.x or 2.x headers (on by default when found) |
 | Noise suppression (`ns`) | Built-in gate: pauses −20 dB | WebRTC NS: also under speech |
 
-> **WebRTC AEC** must be selected at init time via `sdk.configure(aec_mode=2)`. Only `off ↔ init_mode` transitions are valid at runtime — switching between SUPPRESSOR and WEBRTC returns an error. The library is loaded at runtime (`libwebrtc-audio-processing-1.so.N`, the version the SDK was built against); when it is missing, init falls back to the suppressor and the log says `aec=suppressor (webrtc unavailable)`. webrtc-audio-processing 2.x has a different API and is not supported.
+> **WebRTC AEC** must be selected at init time via `sdk.configure(aec_mode=2)`. Only `off ↔ init_mode` transitions are valid at runtime — switching between SUPPRESSOR and WEBRTC returns an error. The library is loaded at runtime (`libwebrtc-audio-processing-1.so.N` or `libwebrtc-audio-processing-2.so.N`, whichever the SDK was built against — 1.x is preferred when both are installed); when it is missing, init falls back to the suppressor and the log says `aec=suppressor (webrtc unavailable)`.
 >
 > **Which filters touch the mic** is logged as one line at init and after every change, e.g. `Medut: TX chain [set_ns]: mic_gain=unity/bypass ns=off (platform voice path) agc=off aec=off (platform canceller)`. Start there when the far end cannot hear a caller.
 >

@@ -4,6 +4,101 @@ All notable changes to Medut are documented here.
 
 ---
 
+## [Unreleased]
+
+Ported from the sibling echo-sdk tree (its work from 2026-11-20 to
+2026-12-08), plus one fix of Medut's own.
+
+### Headers on one call's INVITE; RINGING says 180 or 183
+
+- **`medut_call_invite_with_headers()`** (`medut_header_t`) places a call
+  whose INVITE carries headers of its own, after the account's, and nowhere
+  else: not the REGISTER, not the next call. `medut_account_add_header()` is
+  on every request for the account's life and `medut_call_add_header()` only
+  reaches later in-dialog requests, so neither could carry a per-call hint
+  such as the caller ID the user picked for this call. Names must be SIP
+  tokens (at most 64 characters), values single lines (at most 1024), at most
+  16 headers; anything else is `MEDUT_ERR_INVAL` with nothing sent.
+- Every binding: C++ `Account::call(uri, headers)`, Kotlin
+  `Account.call(uri, headers)`, Swift `Account.call(_:headers:)`, and Flutter
+  `Account.call(uri, headers:)`, which reaches the native SDKs over Pigeon on
+  Android and iOS and the C library over dart:ffi on desktop.
+- **An outgoing call's RINGING carries its provisional response in
+  `reason`**: `"180 Ringing"` (the far end rings) or `"183 Session Progress"`
+  (early media only, which a carrier announcement uses too). Both used to be
+  plain RINGING, so an app could not tell a ringing phone from a "switched
+  off" message. A 183 then a 180 gives two RINGING events. There is no new
+  state.
+- Tests: `test/invite_headers_test.c` (in `run-integration.sh`) checks both
+  on the wire; `test/unit/test_hdr_check.c` checks the header rules.
+
+### Opus application mode and packet time
+
+- **`medut_config_t.opus_application`** (`MEDUT_OPUS_APP_VOIP` default,
+  `AUDIO`, `RESTRICTED_LOWDELAY`) and **`audio_ptime_ms`** (0 = 20; 10, 20,
+  40 or 60), appended to the struct and exposed in the C++, Kotlin, Swift,
+  Flutter (`MedutConfig.opusApplication` / `audioPtimeMs`) and Python
+  (`configure(opus_application=, audio_ptime_ms=)`) bindings. `medut_init()`
+  returns `MEDUT_ERR_INVAL` for any other ptime: 30 ms failed every
+  `opus_encode()`, and 5 ms switched the AEC off.
+- **Behaviour change:** Opus now encodes as `OPUS_APPLICATION_VOIP` with
+  `OPUS_SIGNAL_VOICE` instead of `OPUS_APPLICATION_AUDIO`. Set
+  `opus_application = MEDUT_OPUS_APP_AUDIO` to keep the old tuning.
+- `RESTRICTED_LOWDELAY` is CELT only: `useinbandfec=1` is not offered and
+  `fec_active` reads false.
+- The example app has a Tuning tab. "Apply & Restart Stack" is disabled
+  during a call, because a restart would end it.
+
+### WebRTC AEC on webrtc-audio-processing 2.x
+
+- 2.x (Fedora 42+, Arch, Debian 13) is supported next to 1.x. Its
+  `AudioProcessingBuilder::Create()` returns a `scoped_refptr`: same symbol,
+  but a hidden return slot under the Itanium ABI, which `webrtc_shim.c`
+  forwards. CMake prefers 1.x, falls back to 2.x, and still dlopens by
+  SONAME.
+- `scripts/build-linux.sh` no longer forces `MEDUT_WITH_WEBRTC_AEC=ON`:
+  unset, CMake detects the library. The portable (manylinux) build still
+  forces it on.
+
+### Fixes
+
+- **Second init/shutdown cycle crash (Windows x64 smoke test).** libre patch
+  AC: `sipreg` `request()` drops a REGISTER still in flight before it sends
+  the next one. An un-REGISTER sent while a REGISTER to a silent registrar
+  was still out left two requests pointing at one slot, and shutdown then
+  wrote into the freed client (a heap-use-after-free under ASan, an access
+  violation on Windows). The same overlap could also hit when a REGISTER
+  timed out.
+- **ICE: an answer whose `c=` is not one of its candidates keeps ICE.** The
+  SDK used to apply RFC 8839's mismatch rule, drop ICE and send media to
+  `c=`, which for a server that put its RFC 1918 address there meant no
+  audio. `c=` now joins the peer's candidates at the lowest priority and the
+  checks decide, as browsers do. We no longer send `a=ice-mismatch`; a peer
+  that sends one is treated as offering no ICE.
+- **iOS: saved accounts keep a null `verifyTLS`.** The Swift AccountStore
+  decoded a missing `verifyTLS` as `true`, so every restored account forced
+  TLS verification even when the app had turned it off globally. The flag is
+  now stored as `verifyTLSOverride`, as Kotlin already does.
+- **Linux: a PulseAudio device-list query cancelled by a quick shutdown is
+  released** (88 bytes leaked per query).
+
+### Tools and build
+
+- `bindings/cpp/examples/tuning_lab.cpp`: register, call an echo test (`*43`
+  by default) and change settings during the call (live, next call, or
+  restart via `apply`), with stats and a `probe` that times the echo of tone
+  bursts. `test/echo_rtt.c`: a scripted round trip against an echo test, one
+  CSV line per run. Both read the password from `MEDUT_PASS`.
+- The C++ examples no longer link `-lpulse -lopus` themselves.
+- `scripts/build-windows.ps1` finds zlib under vcpkg 1.4's name
+  (`libzs.lib`).
+- `desktop-libs.yml`: `apt-get update` before installing `libpulse0`, and
+  `timeout-minutes` on the smoke tests.
+- Flutter example: Gradle 9.5.0, AGP 9.3.1, Kotlin 2.4.20, the minimums of
+  current stable Flutter.
+
+---
+
 ## [2.0.0] — 2026-11-05
 
 Medut now runs on its own SIP and media stack on libre, and baresip is no

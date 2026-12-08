@@ -326,7 +326,7 @@ sdk.set_aec(True)    # resume WebRTC AEC
 
 **Requires:**
 1. Build with: `cmake -DMEDUT_WITH_WEBRTC_AEC=ON ...`
-2. System library: `libwebrtc-audio-processing-1-dev` (Debian/Ubuntu) or equivalent
+2. System library: `libwebrtc-audio-processing-1-dev` or `-2-dev` (Debian/Ubuntu), `webrtc-audio-processing-devel` (Fedora), or equivalent — 1.x or 2.x
 3. Desktop platform only — WebRTC AEC returns `ENOTSUP` on Android/iOS
 
 > **Mobile**: on Android and iOS, full-duplex AEC is handled by the OS audio driver
