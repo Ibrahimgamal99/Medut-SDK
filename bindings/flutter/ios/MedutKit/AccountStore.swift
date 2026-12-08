@@ -258,7 +258,10 @@ extension AccountConfig: Codable {
         case uri, password, transport, serverURL, serverHost, serverPort, outboundProxy
         case authUser, displayName, mediaEncryption, iceEnabled, rtcpMux
         case stunServer, turnServer, turnUser, turnPass, iceServers, iceTransportPolicy
-        case verifyTLS, pushProvider, pushToken, pushParam, audioCodecs, dtmfMode
+        // verifyTLSOverride, not verifyTLS: that key held a non-optional flag
+        // the core ignored, saved as true for every account, so reading it
+        // now would turn every saved account into an explicit override.
+        case verifyTLSOverride, pushProvider, pushToken, pushParam, audioCodecs, dtmfMode
         case headers, registerHeaders
     }
 
@@ -284,7 +287,7 @@ extension AccountConfig: Codable {
         iceServers = try c.decodeIfPresent([ICEServer].self, forKey: .iceServers) ?? []
         iceTransportPolicy = try c.decodeIfPresent(ICETransportPolicy.self, forKey: .iceTransportPolicy)
             ?? .all
-        verifyTLS = try c.decodeIfPresent(Bool.self, forKey: .verifyTLS) ?? true
+        verifyTLS = try c.decodeIfPresent(Bool.self, forKey: .verifyTLSOverride)
         pushProvider = try c.decodeIfPresent(PushProvider.self, forKey: .pushProvider) ?? .none
         pushToken = try c.decodeIfPresent(String.self, forKey: .pushToken)
         pushParam = try c.decodeIfPresent(String.self, forKey: .pushParam)
@@ -314,7 +317,7 @@ extension AccountConfig: Codable {
         try c.encodeIfPresent(turnPass, forKey: .turnPass)
         try c.encode(iceServers, forKey: .iceServers)
         try c.encode(iceTransportPolicy, forKey: .iceTransportPolicy)
-        try c.encode(verifyTLS, forKey: .verifyTLS)
+        try c.encodeIfPresent(verifyTLS, forKey: .verifyTLSOverride)
         try c.encode(pushProvider, forKey: .pushProvider)
         try c.encodeIfPresent(pushToken, forKey: .pushToken)
         try c.encodeIfPresent(pushParam, forKey: .pushParam)
