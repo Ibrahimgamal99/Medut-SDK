@@ -1566,6 +1566,8 @@ class FfiBackend implements MedutHostApi {
     str(m.pcapPath, (p) => r.pcap_path = p);
     // Any int reaches C as is: -1 = no log events, above 3 = like 3.
     if (m.logLevel != null) r.log_level = m.logLevel!;
+    if (m.opusApplication != null) r.opus_application = m.opusApplication!;
+    if (m.audioPtimeMs != null) r.audio_ptime_ms = m.audioPtimeMs!;
   }
 
   /// medut_account_config_t has no init function: zero is its default,

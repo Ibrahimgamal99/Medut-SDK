@@ -177,6 +177,13 @@ public struct MedutConfig: Sendable {
     public var pcapPath: String?
     public var logLevel: LogLevel
 
+    // ── Voice / latency tuning ───────────────────────────────────────────
+    /// Opus encoder application mode; default `.voip`.
+    public var opusApplication: OpusApplication
+    /// Audio frame duration (ptime) in ms: 0 (= 20), 10, 20, 40 or 60;
+    /// anything else fails `start` with an invalid-argument error.
+    public var audioPtimeMs: UInt32
+
     /// The SDK defaults.
     public init() {
         let c = MedutConfig.cDefaults
@@ -247,6 +254,8 @@ public struct MedutConfig: Sendable {
         traceSIP = c.trace_sip
         traceSDPDiff = c.trace_sdp_diff
         logLevel = LogLevel(rawValue: Int(c.log_level)) ?? .warning
+        opusApplication = OpusApplication(c: c.opus_application, fallback: .voip)
+        audioPtimeMs = c.audio_ptime_ms
     }
 
     static var cDefaults: medut_config_t {
@@ -360,6 +369,8 @@ public struct MedutConfig: Sendable {
         c.trace_sdp_diff = traceSDPDiff
         c.pcap_path = pool.string(pcapPath)
         c.log_level = Int32(logLevel.rawValue)
+        c.opus_application = opusApplication.cValue()
+        c.audio_ptime_ms = audioPtimeMs
 
         return try withExtendedLifetime(pool) { try body(&c) }
     }

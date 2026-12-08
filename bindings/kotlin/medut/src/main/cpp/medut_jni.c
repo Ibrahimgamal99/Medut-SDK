@@ -393,6 +393,10 @@ static void fill_config(JNIEnv *env, jobject o, medut_config_t *c,
 	c->trace_sdp_diff = get_z(env, o, "traceSdpDiff");
 	c->pcap_path      = get_s(env, o, "pcapPath", pl);
 	c->log_level      = get_enum(env, o, "logLevel", SIG_E("LogLevel"));
+
+	c->opus_application = (medut_opus_application_t)
+		get_enum(env, o, "opusApplication", SIG_E("OpusApplication"));
+	c->audio_ptime_ms   = (uint32_t)get_i(env, o, "audioPtimeMs");
 }
 
 static void fill_account_config(JNIEnv *env, jobject o,
@@ -547,6 +551,8 @@ static void fill_raw_config(JNIEnv *env, jobject o, const medut_config_t *c)
 	SET_Z(o, c, trace_sip);
 	SET_Z(o, c, trace_sdp_diff);
 	SET_I(o, c, log_level);
+	SET_I(o, c, opus_application);
+	SET_I(o, c, audio_ptime_ms);
 }
 
 static void fill_raw_stats(JNIEnv *env, jobject o, const medut_ev_media_stats_t *s)

@@ -1990,6 +1990,20 @@ abstract class medut_ice_transport_policy_t {
   static const int MEDUT_ICE_TRANSPORT_RELAY = 1;
 }
 
+/// Opus encoder application mode (libopus OPUS_APPLICATION_*).
+///
+/// VOIP (default): tunes Opus for speech intelligibility (SILK/Hybrid at low
+/// bitrates, optimal in-band FEC / LBRR efficiency) and hints
+/// OPUS_SIGNAL_VOICE to the encoder.
+/// AUDIO: general-purpose / music tuning (OPUS_AUTO signal hint).
+/// RESTRICTED_LOWDELAY: lowest algorithmic lookahead (~2.5 ms instead of
+/// ~6.5 ms) by disabling speech-mode optimizations and in-band FEC.
+abstract class medut_opus_application_t {
+  static const int MEDUT_OPUS_APP_VOIP = 0;
+  static const int MEDUT_OPUS_APP_AUDIO = 1;
+  static const int MEDUT_OPUS_APP_RESTRICTED_LOWDELAY = 2;
+}
+
 final class medut_opus_config_t extends ffi.Struct {
   /// target bps (VBR); default 32000; 0 = Opus picks (~50 kbps mono)
   @ffi.Int()
@@ -3468,6 +3482,26 @@ final class medut_config_t extends ffi.Struct {
   /// was tried on (docs/guides/network_handover.md).  Default false.
   @ffi.Bool()
   external bool ice_multipath;
+
+  /// ── Voice / latency tuning (append-only ABI) ──────────────────────── */
+  /// /**
+  /// Opus encoder application mode.  Default MEDUT_OPUS_APP_VOIP (0):
+  /// tunes Opus for speech intelligibility on degraded links (SILK/Hybrid,
+  /// optimal in-band FEC, OPUS_SIGNAL_VOICE hint).  Use AUDIO for music or
+  /// RESTRICTED_LOWDELAY for minimal codec lookahead (~2.5 ms).
+  @ffi.Int32()
+  external int opus_application;
+
+  /// Audio packetization time (frame duration) in milliseconds.
+  /// 0 (default) = 20 ms; otherwise 10, 20, 40 or 60 (anything else:
+  /// medut_init() returns MEDUT_ERR_INVAL).  These are the Opus frame
+  /// sizes that are also whole 10 ms blocks for the WebRTC AEC.
+  /// - 40 ms halves RTP/UDP/IP/SRTP header overhead on slow or lossy links
+  /// (+20 ms framing latency);
+  /// - 10 ms lowers framing latency on clean, low-jitter links.
+  /// Also scales the internal playout buffer bounds to match.
+  @ffi.Uint32()
+  external int audio_ptime_ms;
 }
 
 typedef medut_aec_mode_t = ffi.Uint8;

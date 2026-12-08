@@ -603,6 +603,8 @@ private extension ConfigMessage {
         // The C library takes any int (below 0 = no log events, above 3 =
         // like 3); LogLevel has -1...3, so clamp rather than refuse.
         if let v = logLevel { c.logLevel = try enumValue(min(max(v, -1), 3)) }
+        if let v = opusApplication { c.opusApplication = try enumValue(v) }
+        if let v = audioPtimeMs { c.audioPtimeMs = UInt32(clamping: v) }
         return c
     }
 }

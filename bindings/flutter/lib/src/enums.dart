@@ -174,6 +174,24 @@ enum JitterBufferType {
   const JitterBufferType(this.raw);
 }
 
+/// Opus encoder application mode (`medut_opus_application_t`).
+enum OpusApplication {
+  /// Speech-tuned (default): SILK/Hybrid at low bitrates, optimal in-band FEC,
+  /// and `OPUS_SIGNAL_VOICE` hint.
+  voip(0),
+
+  /// General-purpose / music tuning (`OPUS_AUTO` signal hint).
+  audio(1),
+
+  /// Minimal algorithmic lookahead (~2.5 ms); disables speech modes and FEC.
+  restrictedLowDelay(2);
+
+  final int raw;
+  const OpusApplication(this.raw);
+  static OpusApplication fromRaw(int raw) =>
+      values.firstWhere((v) => v.raw == raw, orElse: () => voip);
+}
+
 /// RFC 3262 reliable provisional responses (100rel / PRACK) for an account;
 /// see `Account.setReliableProvisional`.
 enum ReliableProvisionalMode {

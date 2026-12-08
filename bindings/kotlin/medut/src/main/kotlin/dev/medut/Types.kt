@@ -125,3 +125,14 @@ enum class LogLevel(val value: Int) {
     OFF(-1), ERROR(0), WARNING(1), INFO(2), DEBUG(3);
     internal companion object { fun of(v: Int) = enumOf(v, WARNING) { it.value } }
 }
+
+/** Opus encoder application mode (medut_opus_application_t). */
+enum class OpusApplication(val value: Int) {
+    /** Speech-tuned (default): SILK/Hybrid at low bitrates, optimal in-band FEC, OPUS_SIGNAL_VOICE. */
+    VOIP(0),
+    /** General-purpose / music tuning. */
+    AUDIO(1),
+    /** Minimal algorithmic lookahead (~2.5 ms); disables speech modes and FEC. */
+    RESTRICTED_LOWDELAY(2);
+    internal companion object { fun of(v: Int) = enumOf(v, VOIP) { it.value } }
+}

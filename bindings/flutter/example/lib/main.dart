@@ -1,11 +1,14 @@
 /// Medut example softphone.
 ///
-/// Three tabs:
-///  1. Account  — registration over UDP/TCP/TLS/WS/WSS, codec preference,
-///                retry controls.
-///  2. Call     — dial/answer/hold/mute/transfer, DTMF pad, speakerphone.
-///  3. Diagnostics — live media stats, quality alerts, handover timeline,
-///                in-app log console (the SDK never writes to the terminal).
+/// Four tabs:
+///  1. Account     — registration over UDP/TCP/TLS/WS/WSS, codec preference,
+///                   retry controls.
+///  2. Call        — dial/answer/hold/mute/transfer, DTMF pad, speakerphone.
+///  3. Tuning      — realtime audio/network tuning (adaptive bitrate, manual
+///                   call bitrate, jitter buffer, AEC/NS/AGC/gains, DSCP) plus
+///                   one-tap presets and stack-level Opus/ptime reconfiguration.
+///  4. Diagnostics — live media stats, quality alerts, handover timeline,
+///                   in-app log console (the SDK never writes to the terminal).
 library;
 
 import 'dart:async';
@@ -44,7 +47,7 @@ class PhonePage extends StatefulWidget {
 
 class _PhonePageState extends State<PhonePage>
     with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: 3, vsync: this);
+  late final TabController _tabs = TabController(length: 4, vsync: this);
 
   Medut? _sdk;
   Account? _account;
@@ -109,28 +112,79 @@ class _PhonePageState extends State<PhonePage>
   bool _speaker = false;
   bool _appAudio = false;
 
-  /// Stack settings.  On Android and iOS the native side
-  /// (MedutApplication.kt, AppDelegate.swift) has already started the stack
-  /// with its own copy of these by the time Dart runs, so [Medut.start]
-  /// attaches and this config is not used there.  On desktop it is.
-  static const _sdkConfig = MedutConfig(
-    logLevel: 3,
-    // Experimental: gather on cellular next to Wi-Fi so a handover can
-    // reuse candidates that already exist. Off here — on the Android
-    // device it was tried on, the network-pinned socket never received
-    // replies (see docs/guides/network_handover.md).
-    iceMultipath: false,
-    // SIP capture for debugging; relative, so it lands in the app's cache
-    // dir (adb: run-as dev.medut.medut cat cache/medut.pcap); on
-    // desktop it lands in the working directory.
-    pcapPath: 'medut.pcap',
-    traceSip: true,
-    statsIntervalMs: 2000,
-    traceSdpDiff: true,
-    mosAlertThreshold: 3.5,
-    lossAlertThreshold: 5.0,
-    jitterAlertThreshold: 40.0,
-  );
+  // ── realtime & stack tuning state ──────────────────────────────────────
+  OpusApplication _opusApp = OpusApplication.voip;
+  int _audioPtimeMs = 20;
+  int _opusBitrate = 32000;
+  int _opusComplexity = 9;
+  bool _opusCbr = false;
+  bool _opusDtx = true;
+  bool _opusFec = true;
+
+  bool _adaptiveBitrate = true;
+  int _adaptMinBitrate = 12000;
+  int _adaptMaxBitrate = 32000;
+  int _manualCallBitrate = 0; // 0 = auto / negotiated
+
+  JitterBufferType _jbufType = JitterBufferType.adaptive;
+  int _jbufMinMs = 40;
+  int _jbufMaxMs = 350;
+
+  AecMode _aecMode = AecMode.suppressor;
+  bool _ns = false;
+  bool _agc = false;
+  double _micGainDb = 0.0;
+  double _speakerGainDb = 0.0;
+  int _dscpRtp = 46; // EF voice
+  bool _stackConfigDirty = false;
+  bool _restartingStack = false;
+
+  /// Stack settings built from the current Tuning tab values.
+  /// On Android and iOS the native side (MedutApplication.kt,
+  /// AppDelegate.swift) may already have started the stack at launch; tapping
+  /// "Apply & Restart Stack" in the Tuning tab shuts down and restarts the
+  /// stack with these exact settings so you can A/B test live.
+  MedutConfig _buildSdkConfig() => MedutConfig(
+        logLevel: 3,
+        // Experimental: gather on cellular next to Wi-Fi so a handover can
+        // reuse candidates that already exist. Off here — on the Android
+        // device it was tried on, the network-pinned socket never received
+        // replies (see docs/guides/network_handover.md).
+        iceMultipath: false,
+        // SIP capture for debugging; relative, so it lands in the app's cache
+        // dir (adb: run-as dev.medut.medut cat cache/medut.pcap); on
+        // desktop it lands in the working directory.
+        pcapPath: 'medut.pcap',
+        traceSip: true,
+        statsIntervalMs: 2000,
+        traceSdpDiff: true,
+        mosAlertThreshold: 3.5,
+        lossAlertThreshold: 5.0,
+        jitterAlertThreshold: 40.0,
+        dscpSip: 24,
+        dscpRtp: _dscpRtp,
+        aecMode: _aecMode,
+        noiseSuppression: _ns,
+        autoGainControl: _agc,
+        micGainDb: _micGainDb,
+        speakerGainDb: _speakerGainDb,
+        opus: OpusConfig(
+          bitrate: _opusBitrate,
+          complexity: _opusComplexity,
+          cbr: _opusCbr,
+          dtx: _opusDtx,
+          fec: _opusFec,
+          stereo: false,
+        ),
+        opusApplication: _opusApp,
+        audioPtimeMs: _audioPtimeMs,
+        jitterBufferType: _jbufType,
+        jitterBufferMinMs: _jbufMinMs,
+        jitterBufferMaxMs: _jbufMaxMs,
+        adaptiveBitrate: _adaptiveBitrate,
+        adaptMinBitrate: _adaptMinBitrate,
+        adaptMaxBitrate: _adaptMaxBitrate,
+      );
   MediaStats? _stats;
 
   /// When the call was answered, and a 1 Hz tick to redraw the elapsed time.
@@ -165,7 +219,7 @@ class _PhonePageState extends State<PhonePage>
     try {
       // Telecom / CallKit on mobile; desktop ignores it.
       sdk = _sdk ??=
-          await Medut.start(telecom: _isMobile, config: _sdkConfig);
+          await Medut.start(telecom: _isMobile, config: _buildSdkConfig());
     } on MedutException catch (e) {
       _snack('start: ${e.message ?? e.code}');
       return null;
@@ -491,6 +545,7 @@ class _PhonePageState extends State<PhonePage>
             _stats = null;
             _muted = false;
             _held = false;
+            _manualCallBitrate = 0;
             if (e.reason != null) _logLine('call ended: ${e.reason}');
           }
         });
@@ -622,12 +677,14 @@ class _PhonePageState extends State<PhonePage>
         bottom: TabBar(controller: _tabs, tabs: const [
           Tab(icon: Icon(Icons.account_circle), text: 'Account'),
           Tab(icon: Icon(Icons.call), text: 'Call'),
+          Tab(icon: Icon(Icons.tune), text: 'Tuning'),
           Tab(icon: Icon(Icons.monitor_heart), text: 'Diagnostics'),
         ]),
       ),
       body: TabBarView(controller: _tabs, children: [
         _buildAccountTab(),
         _buildCallTab(),
+        _buildTuningTab(),
         _buildDiagnosticsTab(),
       ]),
     );
@@ -963,6 +1020,555 @@ class _PhonePageState extends State<PhonePage>
     );
   }
 
+  // ── realtime tuning actions ────────────────────────────────────────────
+
+  Future<void> _runLive(String label, Future<void> Function() action) async {
+    try {
+      await action();
+      _logLine('tuning: $label');
+    } on MedutException catch (e) {
+      _snack('$label: ${e.message ?? e.code}');
+    }
+  }
+
+  Future<void> _applyAdaptiveBitrateLive() async {
+    final sdk = _sdk;
+    if (sdk == null) return;
+    await _runLive(
+      'adaptiveBitrate=$_adaptiveBitrate (${_adaptMinBitrate ~/ 1000}..${_adaptMaxBitrate ~/ 1000} kbps)',
+      () => sdk.setAdaptiveBitrate(
+        _adaptiveBitrate,
+        minBps: _adaptMinBitrate,
+        maxBps: _adaptMaxBitrate,
+      ),
+    );
+  }
+
+  Future<void> _applyJitterBufferLive() async {
+    final sdk = _sdk;
+    if (sdk == null) return;
+    await _runLive(
+      'jitterBuffer=${_jbufType.name} ($_jbufMinMs..$_jbufMaxMs ms, next call)',
+      () async {
+        await sdk.setJitterBufferType(_jbufType);
+        await sdk.setJitterBuffer(_jbufMinMs, _jbufMaxMs);
+      },
+    );
+  }
+
+  /// Apply one of the three presets immediately for all live-tunable knobs,
+  /// and mark stack-level knobs (Opus app / ptime / DTX / FEC) ready for a
+  /// one-tap restart.
+  Future<void> _selectPreset(String preset) async {
+    setState(() {
+      switch (preset) {
+        case 'poor':
+          _opusApp = OpusApplication.voip;
+          _audioPtimeMs = 40;
+          _opusBitrate = 24000;
+          _opusComplexity = 9;
+          _opusCbr = false;
+          _opusDtx = true;
+          _opusFec = true;
+          _adaptiveBitrate = true;
+          _adaptMinBitrate = 12000;
+          _adaptMaxBitrate = 32000;
+          _jbufType = JitterBufferType.adaptive;
+          _jbufMinMs = 60;
+          _jbufMaxMs = 400;
+          _dscpRtp = 46;
+        case 'low_latency':
+          _opusApp = OpusApplication.restrictedLowDelay;
+          _audioPtimeMs = 10;
+          _opusBitrate = 32000;
+          _opusComplexity = 5;
+          _opusCbr = false;
+          _opusDtx = false;
+          _opusFec = false;
+          _adaptiveBitrate = false;
+          _adaptMinBitrate = 16000;
+          _adaptMaxBitrate = 32000;
+          _jbufType = JitterBufferType.adaptive;
+          _jbufMinMs = 20;
+          _jbufMaxMs = 120;
+          _dscpRtp = 46;
+        default: // balanced
+          _opusApp = OpusApplication.voip;
+          _audioPtimeMs = 20;
+          _opusBitrate = 32000;
+          _opusComplexity = 9;
+          _opusCbr = false;
+          _opusDtx = true;
+          _opusFec = true;
+          _adaptiveBitrate = true;
+          _adaptMinBitrate = 12000;
+          _adaptMaxBitrate = 32000;
+          _jbufType = JitterBufferType.adaptive;
+          _jbufMinMs = 40;
+          _jbufMaxMs = 350;
+          _dscpRtp = 46;
+      }
+      _stackConfigDirty = true;
+    });
+
+    await _applyAdaptiveBitrateLive();
+    await _applyJitterBufferLive();
+    final call = _call;
+    if (call != null) {
+      await _runLive(
+          'call dscp=$_dscpRtp', () => call.setDscpRtp(_dscpRtp));
+    }
+    _snack('Preset "$preset" applied to live controls — tap "Apply & Restart Stack" for ptime/Opus mode');
+  }
+
+  /// Shut down and restart the SDK with the updated stack-level settings
+  /// (opusApplication, audioPtimeMs, opus DTX/FEC/CBR/complexity), then
+  /// re-register automatically if an account was registered.
+  Future<void> _applyStackConfig() async {
+    // shutdown() ends every call; the button is disabled during one.
+    if (_restartingStack || _call != null) return;
+    final wasRegistered = _regState == RegState.registered ||
+        _regState == RegState.registering ||
+        _regState == RegState.reconnecting;
+
+    setState(() => _restartingStack = true);
+    try {
+      await _sub?.cancel();
+      _sub = null;
+      await _sdk?.shutdown();
+      _sdk = null;
+      _account = null;
+      _call = null;
+      _callState = null;
+      _stats = null;
+      _stopCallTimer();
+
+      if (await _attach() == null) return;
+      setState(() => _stackConfigDirty = false);
+      _logLine('stack restarted: opusApp=${_opusApp.name} '
+          'ptime=${_audioPtimeMs}ms bitrate=$_opusBitrate '
+          'dtx=$_opusDtx fec=$_opusFec cbr=$_opusCbr '
+          'jbuf=${_jbufType.name}($_jbufMinMs..$_jbufMaxMs)');
+
+      if (wasRegistered) {
+        await _register();
+      }
+      _snack('Stack restarted with ${_opusApp.name} / ${_audioPtimeMs}ms ptime');
+    } on MedutException catch (e) {
+      _snack('restart: ${e.message ?? e.code}');
+    } finally {
+      if (mounted) setState(() => _restartingStack = false);
+    }
+  }
+
+  Widget _buildTuningTab() {
+    final s = _stats;
+    final call = _call;
+    final inCall = call != null;
+
+    return ListView(padding: const EdgeInsets.all(16), children: [
+      // ── Live telemetry strip so changes are observable immediately ─────
+      Card(
+        color: Theme.of(context).colorScheme.surfaceContainerHighest,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: s == null
+              ? Text(
+                  'No active call. Stack target: ${_opusApp.name} · '
+                  '${_audioPtimeMs}ms ptime · JB ${_jbufType.name} '
+                  '$_jbufMinMs–${_jbufMaxMs}ms',
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                )
+              : Text(
+                  'LIVE  ${s.codec}  MOS LQ ${s.mosLqRx.toStringAsFixed(2)} / '
+                  'CQ ${s.mosCqRx.toStringAsFixed(2)}  RTT ${s.rttMs.toStringAsFixed(0)}ms\n'
+                  '      jitter ${s.jitterMs.toStringAsFixed(1)}ms  '
+                  'loss tx ${s.lossPct.toStringAsFixed(1)}% / rx ${s.lossPctRx.toStringAsFixed(1)}%  '
+                  'up ${s.bandwidthTx} / dn ${s.bandwidthRx} kbps\n'
+                  '      JB ${s.jitterBufferMs}ms (${s.jitterBufferLoad} pkts)  '
+                  'FEC ${s.fecActive ? "ON ${s.fecLevelPct}%" : "OFF"} '
+                  '(rec ${s.fecRecovered}, plc ${s.plcConcealed})',
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                ),
+        ),
+      ),
+      const SizedBox(height: 12),
+
+      // ── Presets ────────────────────────────────────────────────────────
+      Text('Quick presets', style: Theme.of(context).textTheme.titleMedium),
+      const SizedBox(height: 8),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        ActionChip(
+          avatar: const Icon(Icons.balance, size: 18),
+          label: const Text('Balanced (20ms / VOIP)'),
+          onPressed: () => _selectPreset('balanced'),
+        ),
+        ActionChip(
+          avatar: const Icon(Icons.signal_cellular_alt_1_bar, size: 18),
+          label: const Text('Poor Internet (40ms / VOIP+FEC)'),
+          onPressed: () => _selectPreset('poor'),
+        ),
+        ActionChip(
+          avatar: const Icon(Icons.bolt, size: 18),
+          label: const Text('Low Latency (10ms / LOWDELAY)'),
+          onPressed: () => _selectPreset('low_latency'),
+        ),
+      ]),
+      const Divider(height: 28),
+
+      // ── Realtime (no restart) ──────────────────────────────────────────
+      Text('Realtime controls (instant — no restart)',
+          style: Theme.of(context).textTheme.titleMedium),
+      const SizedBox(height: 4),
+      SwitchListTile(
+        title: const Text('Adaptive bitrate (Opus)'),
+        subtitle: Text(
+            'Floor ${_adaptMinBitrate ~/ 1000} kbps · Ceiling ${_adaptMaxBitrate ~/ 1000} kbps'),
+        value: _adaptiveBitrate,
+        onChanged: (v) {
+          setState(() => _adaptiveBitrate = v);
+          _applyAdaptiveBitrateLive();
+        },
+      ),
+      if (_adaptiveBitrate) ...[
+        _sliderRow(
+          label: 'Adapt min bitrate',
+          valueLabel: '${_adaptMinBitrate ~/ 1000} kbps',
+          value: _adaptMinBitrate.toDouble(),
+          min: 6000,
+          max: 32000,
+          divisions: 13,
+          onChanged: (v) => setState(() {
+            _adaptMinBitrate = v.round();
+            if (_adaptMaxBitrate < _adaptMinBitrate) {
+              _adaptMaxBitrate = _adaptMinBitrate;
+            }
+          }),
+          onChangeEnd: (_) => _applyAdaptiveBitrateLive(),
+        ),
+        _sliderRow(
+          label: 'Adapt max bitrate',
+          valueLabel: '${_adaptMaxBitrate ~/ 1000} kbps',
+          value: _adaptMaxBitrate.toDouble(),
+          min: 12000,
+          max: 64000,
+          divisions: 13,
+          onChanged: (v) => setState(() {
+            _adaptMaxBitrate = v.round();
+            if (_adaptMinBitrate > _adaptMaxBitrate) {
+              _adaptMinBitrate = _adaptMaxBitrate;
+            }
+          }),
+          onChangeEnd: (_) => _applyAdaptiveBitrateLive(),
+        ),
+      ],
+      const SizedBox(height: 4),
+      Text(
+        inCall
+            ? 'Active call manual bitrate (instant, zero audio gap)'
+            : 'Active call manual bitrate (start a call to adjust live)',
+        style: Theme.of(context).textTheme.labelLarge,
+      ),
+      const SizedBox(height: 6),
+      Wrap(spacing: 6, runSpacing: 6, children: [
+        for (final bps in const [0, 12000, 16000, 20000, 24000, 32000, 48000])
+          ChoiceChip(
+            label: Text(bps == 0 ? 'Auto' : '${bps ~/ 1000}k'),
+            selected: _manualCallBitrate == bps,
+            onSelected: inCall
+                ? (_) {
+                    setState(() => _manualCallBitrate = bps);
+                    _runLive(
+                      'call bitrate=${bps == 0 ? "auto" : "${bps ~/ 1000}kbps"}',
+                      () => call.setBitrate(bps),
+                    );
+                  }
+                : null,
+          ),
+      ]),
+      const SizedBox(height: 8),
+      SwitchListTile(
+        title: const Text('RTP QoS / DSCP EF (46)'),
+        subtitle: Text(inCall
+            ? 'Applies to active call immediately'
+            : 'Applies on next call / stack restart'),
+        value: _dscpRtp == 46,
+        onChanged: (on) {
+          setState(() {
+            _dscpRtp = on ? 46 : 0;
+            _stackConfigDirty = true;
+          });
+          if (call != null) {
+            _runLive('dscp=$_dscpRtp', () => call.setDscpRtp(_dscpRtp));
+          }
+        },
+      ),
+      const SizedBox(height: 8),
+      Text('Jitter buffer (applies to new calls)',
+          style: Theme.of(context).textTheme.labelLarge),
+      const SizedBox(height: 6),
+      SegmentedButton<JitterBufferType>(
+        segments: const [
+          ButtonSegment(
+              value: JitterBufferType.adaptive, label: Text('Adaptive')),
+          ButtonSegment(value: JitterBufferType.fixed, label: Text('Fixed')),
+        ],
+        selected: {_jbufType},
+        onSelectionChanged: (sel) {
+          setState(() => _jbufType = sel.first);
+          _applyJitterBufferLive();
+        },
+      ),
+      _sliderRow(
+        label: 'Jitter buffer min',
+        valueLabel: '$_jbufMinMs ms',
+        value: _jbufMinMs.toDouble(),
+        min: 10,
+        max: 200,
+        divisions: 19,
+        onChanged: (v) => setState(() {
+          _jbufMinMs = v.round();
+          if (_jbufMaxMs < _jbufMinMs) _jbufMaxMs = _jbufMinMs;
+        }),
+        onChangeEnd: (_) => _applyJitterBufferLive(),
+      ),
+      _sliderRow(
+        label: 'Jitter buffer max',
+        valueLabel: '$_jbufMaxMs ms',
+        value: _jbufMaxMs.toDouble(),
+        min: 40,
+        max: 500,
+        divisions: 23,
+        onChanged: (v) => setState(() {
+          _jbufMaxMs = v.round();
+          if (_jbufMinMs > _jbufMaxMs) _jbufMinMs = _jbufMaxMs;
+        }),
+        onChangeEnd: (_) => _applyJitterBufferLive(),
+      ),
+      const SizedBox(height: 8),
+      Text('Audio processing (instant — next audio frame)',
+          style: Theme.of(context).textTheme.labelLarge),
+      const SizedBox(height: 6),
+      DropdownButtonFormField<AecMode>(
+        key: ValueKey(_aecMode),
+        initialValue: _aecMode,
+        decoration: const InputDecoration(labelText: 'AEC mode'),
+        items: const [
+          DropdownMenuItem(value: AecMode.off, child: Text('Off')),
+          DropdownMenuItem(
+              value: AecMode.suppressor, child: Text('Suppressor (default)')),
+          DropdownMenuItem(
+              value: AecMode.webrtc, child: Text('WebRTC AEC3 (Linux only)')),
+        ],
+        onChanged: (v) {
+          if (v == null) return;
+          setState(() => _aecMode = v);
+          final sdk = _sdk;
+          if (sdk != null) {
+            _runLive('aecMode=${v.name}', () => sdk.setAecMode(v));
+          }
+        },
+      ),
+      SwitchListTile(
+        title: const Text('Noise suppression (NS)'),
+        value: _ns,
+        onChanged: (v) {
+          setState(() => _ns = v);
+          final sdk = _sdk;
+          if (sdk != null) _runLive('ns=$v', () => sdk.setNs(v));
+        },
+      ),
+      SwitchListTile(
+        title: const Text('Auto gain control (AGC)'),
+        value: _agc,
+        onChanged: (v) {
+          setState(() => _agc = v);
+          final sdk = _sdk;
+          if (sdk != null) _runLive('agc=$v', () => sdk.setAgc(v));
+        },
+      ),
+      _sliderRow(
+        label: 'Mic gain',
+        valueLabel: '${_micGainDb.toStringAsFixed(0)} dB',
+        value: _micGainDb,
+        min: -20,
+        max: 20,
+        divisions: 40,
+        onChanged: (v) => setState(() => _micGainDb = v),
+        onChangeEnd: (v) {
+          final sdk = _sdk;
+          if (sdk != null) {
+            _runLive('micGain=${v.toStringAsFixed(0)}dB',
+                () => sdk.setMicGainDb(v));
+          }
+        },
+      ),
+      _sliderRow(
+        label: 'Speaker gain',
+        valueLabel: '${_speakerGainDb.toStringAsFixed(0)} dB',
+        value: _speakerGainDb,
+        min: -20,
+        max: 20,
+        divisions: 40,
+        onChanged: (v) => setState(() => _speakerGainDb = v),
+        onChangeEnd: (v) {
+          final sdk = _sdk;
+          if (sdk != null) {
+            _runLive('speakerGain=${v.toStringAsFixed(0)}dB',
+                () => sdk.setSpeakerGainDb(v));
+          }
+        },
+      ),
+
+      const Divider(height: 28),
+
+      // ── Stack / Codec settings (apply with 1-tap stack restart) ────────
+      Text('Codec & framing (applied via Restart Stack)',
+          style: Theme.of(context).textTheme.titleMedium),
+      const SizedBox(height: 8),
+      DropdownButtonFormField<OpusApplication>(
+        key: ValueKey(_opusApp),
+        initialValue: _opusApp,
+        decoration: const InputDecoration(labelText: 'Opus application mode'),
+        items: const [
+          DropdownMenuItem(
+            value: OpusApplication.voip,
+            child: Text('VOIP (speech + FEC, default)'),
+          ),
+          DropdownMenuItem(
+            value: OpusApplication.audio,
+            child: Text('AUDIO (music / general)'),
+          ),
+          DropdownMenuItem(
+            value: OpusApplication.restrictedLowDelay,
+            child: Text('RESTRICTED_LOWDELAY (~2.5ms lookahead)'),
+          ),
+        ],
+        onChanged: (v) {
+          if (v == null) return;
+          setState(() {
+            _opusApp = v;
+            _stackConfigDirty = true;
+          });
+        },
+      ),
+      const SizedBox(height: 12),
+      Text('Frame duration (audioPtimeMs)',
+          style: Theme.of(context).textTheme.labelLarge),
+      const SizedBox(height: 6),
+      Wrap(spacing: 8, children: [
+        for (final ms in const [10, 20, 40, 60])
+          ChoiceChip(
+            label: Text('$ms ms'),
+            selected: _audioPtimeMs == ms,
+            onSelected: (_) => setState(() {
+              _audioPtimeMs = ms;
+              _stackConfigDirty = true;
+            }),
+          ),
+      ]),
+      _sliderRow(
+        label: 'Opus initial bitrate',
+        valueLabel: '${_opusBitrate ~/ 1000} kbps',
+        value: _opusBitrate.toDouble(),
+        min: 12000,
+        max: 64000,
+        divisions: 13,
+        onChanged: (v) => setState(() {
+          _opusBitrate = v.round();
+          _stackConfigDirty = true;
+        }),
+      ),
+      _sliderRow(
+        label: 'Opus complexity',
+        valueLabel: '$_opusComplexity',
+        value: _opusComplexity.toDouble(),
+        min: 0,
+        max: 10,
+        divisions: 10,
+        onChanged: (v) => setState(() {
+          _opusComplexity = v.round();
+          _stackConfigDirty = true;
+        }),
+      ),
+      SwitchListTile(
+        title: const Text('Opus DTX (silence suppression)'),
+        value: _opusDtx,
+        onChanged: (v) => setState(() {
+          _opusDtx = v;
+          _stackConfigDirty = true;
+        }),
+      ),
+      SwitchListTile(
+        title: const Text('Opus in-band FEC'),
+        value: _opusFec,
+        onChanged: (v) => setState(() {
+          _opusFec = v;
+          _stackConfigDirty = true;
+        }),
+      ),
+      SwitchListTile(
+        title: const Text('Opus CBR (constant bitrate)'),
+        value: _opusCbr,
+        onChanged: (v) => setState(() {
+          _opusCbr = v;
+          _stackConfigDirty = true;
+        }),
+      ),
+      const SizedBox(height: 12),
+      FilledButton.icon(
+        icon: _restartingStack
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.restart_alt),
+        // A restart is a shutdown: it would end the call.
+        label: Text(inCall
+            ? 'Apply & Restart Stack (hang up first)'
+            : _stackConfigDirty
+                ? 'Apply & Restart Stack (unsaved changes)'
+                : 'Apply & Restart Stack'),
+        onPressed: (_restartingStack || inCall) ? null : _applyStackConfig,
+      ),
+      const SizedBox(height: 24),
+    ]);
+  }
+
+  Widget _sliderRow({
+    required String label,
+    required String valueLabel,
+    required double value,
+    required double min,
+    required double max,
+    required int divisions,
+    required ValueChanged<double> onChanged,
+    ValueChanged<double>? onChangeEnd,
+  }) {
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Padding(
+        padding: const EdgeInsets.only(top: 8, left: 4, right: 4),
+        child: Row(children: [
+          Text(label),
+          const Spacer(),
+          Text(valueLabel,
+              style: const TextStyle(
+                  fontFamily: 'monospace', fontWeight: FontWeight.w600)),
+        ]),
+      ),
+      Slider(
+        value: value.clamp(min, max),
+        min: min,
+        max: max,
+        divisions: divisions,
+        label: valueLabel,
+        onChanged: onChanged,
+        onChangeEnd: onChangeEnd,
+      ),
+    ]);
+  }
+
   Widget _buildDiagnosticsTab() {
     final s = _stats;
     return ListView(padding: const EdgeInsets.all(16), children: [
@@ -976,13 +1582,16 @@ class _PhonePageState extends State<PhonePage>
                   'codec        ${s.codec} @${s.codecClockRate} Hz  pt=${s.payloadType}\n'
                   'MOS-LQ       ${s.mosLq.toStringAsFixed(2)}  (rx ${s.mosLqRx.toStringAsFixed(2)}, '
                   'min ${s.mosLqMin.toStringAsFixed(2)}, avg ${s.mosLqAvg.toStringAsFixed(2)})\n'
+                  'MOS-CQ       ${s.mosCq.toStringAsFixed(2)}  (rx ${s.mosCqRx.toStringAsFixed(2)})\n'
                   'RTT          ${s.rttMs.toStringAsFixed(1)} ms\n'
                   'jitter       rx ${s.jitterMs.toStringAsFixed(1)} ms / tx ${s.txJitterMs.toStringAsFixed(1)} ms\n'
                   'loss         tx ${s.lossPct.toStringAsFixed(1)}% / rx ${s.lossPctRx.toStringAsFixed(1)}%\n'
                   'bandwidth    up ${s.bandwidthTx} / down ${s.bandwidthRx} kbps '
                   '(avg ${s.avgBandwidthTx}/${s.avgBandwidthRx})\n'
-                  'jitter buf   ${s.jitterBufferMs} ms, ${s.jitterBufferLoad} pkts, '
-                  'late ${s.latePackets}, drop ${s.discardedPackets}\n'
+                  'jitter buf   ${s.jitterBufferMs} ms (${s.jitterBufferAdaptive ? "adaptive" : "fixed"}), '
+                  '${s.jitterBufferLoad} pkts, late ${s.latePackets}, drop ${s.discardedPackets}\n'
+                  'Opus FEC     tx ${s.fecActive ? "ON (${s.fecLevelPct}%)" : "OFF"}  '
+                  'rx recovered ${s.fecRecovered} / concealed ${s.plcConcealed}\n'
                   'PLC          ${s.plcFrames} frames (${(s.plcRatio * 100).toStringAsFixed(1)}%)\n'
                   'level        spk ${s.audioLevelDbov.toStringAsFixed(0)} dBov / '
                   'mic ${s.micLevelDbov.toStringAsFixed(0)} dBov\n'

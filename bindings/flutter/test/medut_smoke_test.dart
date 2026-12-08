@@ -54,6 +54,9 @@ void main() {
         c.medut_net_event_t.MEDUT_NET_CALL_ICE_FAILED);
     expect(QualityIssue.mediaStall.raw,
         c.medut_quality_issue_t.MEDUT_QUALITY_MEDIA_STALL);
+    expect(
+        OpusApplication.restrictedLowDelay.raw,
+        c.medut_opus_application_t.MEDUT_OPUS_APP_RESTRICTED_LOWDELAY);
     expect(PushProvider.fcm.raw,
         c.medut_push_provider_t.MEDUT_PUSH_PROVIDER_FCM);
     expect(ReliableProvisionalMode.required.raw,

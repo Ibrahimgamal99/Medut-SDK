@@ -80,6 +80,8 @@ internal class RawConfig {
     @JvmField var trace_sip = false
     @JvmField var trace_sdp_diff = false
     @JvmField var log_level = 0
+    @JvmField var opus_application = 0
+    @JvmField var audio_ptime_ms = 0
 }
 
 /** medut_ev_media_stats_t. */

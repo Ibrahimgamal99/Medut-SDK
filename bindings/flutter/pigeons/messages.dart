@@ -127,6 +127,8 @@ class ConfigMessage {
   bool? traceSdpDiff;
   String? pcapPath;
   int? logLevel;
+  int? opusApplication;
+  int? audioPtimeMs;
 }
 
 class StartOptionsMessage {

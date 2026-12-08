@@ -164,6 +164,13 @@ data class MedutConfig(
     val traceSdpDiff: Boolean = CDefaults.c.trace_sdp_diff,
     val pcapPath: String? = null,
     val logLevel: LogLevel = LogLevel.of(CDefaults.c.log_level),
+
+    // Voice / latency tuning
+    /** Opus encoder application mode; default VOIP (speech-tuned + OPUS_SIGNAL_VOICE). */
+    val opusApplication: OpusApplication = OpusApplication.of(CDefaults.c.opus_application),
+    /** Audio frame duration (ptime) in ms: 0 (= 20), 10, 20, 40 or 60;
+     *  anything else fails init with MEDUT_ERR_INVAL. */
+    val audioPtimeMs: Int = CDefaults.c.audio_ptime_ms,
 )
 
 /** Configuration for one SIP account (medut_account_config_t). */

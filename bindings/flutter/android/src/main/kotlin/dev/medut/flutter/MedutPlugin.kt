@@ -23,6 +23,7 @@ import dev.medut.MedutEvent
 import dev.medut.MedutException
 import dev.medut.MedutSubscription
 import dev.medut.MosMethod
+import dev.medut.OpusApplication
 import dev.medut.OpusConfig
 import dev.medut.PresenceStatus
 import dev.medut.PushProvider
@@ -525,6 +526,9 @@ private fun ConfigMessage.toSdk(): MedutConfig {
         // like 3); LogLevel has -1..3, so clamp rather than refuse.
         logLevel = logLevel?.let { v -> enumOf(v.coerceIn(-1L, 3L), LogLevel.entries) { e -> e.value } }
             ?: d.logLevel,
+        opusApplication = opusApplication?.let { enumOf(it, OpusApplication.entries) { e -> e.value } }
+            ?: d.opusApplication,
+        audioPtimeMs = audioPtimeMs?.toInt() ?: d.audioPtimeMs,
     )
 }
 

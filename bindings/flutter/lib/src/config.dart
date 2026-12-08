@@ -413,6 +413,16 @@ class MedutConfig {
   /// MOS model: 0 = E-model (default), 1 = simplified.
   final int? mosMethod;
 
+  // ── Voice / latency tuning ─────────────────────────────────────────────
+  /// Opus encoder application mode; null = SDK default ([OpusApplication.voip]).
+  final OpusApplication? opusApplication;
+
+  /// Audio frame duration (ptime) in ms; null or 0 = 20 ms.
+  /// Otherwise 10, 20, 40 or 60; anything else fails [Medut.start].
+  /// 40 ms halves RTP/SRTP header overhead on degraded links; 10 ms lowers
+  /// framing latency on clean links.
+  final int? audioPtimeMs;
+
   const MedutConfig({
     this.transport,
     this.localIp,
@@ -500,6 +510,8 @@ class MedutConfig {
     this.sessionExpiresSeconds,
     this.sessionMinSeSeconds,
     this.mosMethod,
+    this.opusApplication,
+    this.audioPtimeMs,
   });
 
   /// A copy with [tmpDir], [netMonitorIntervalSeconds] and [netSettleMs]
@@ -594,6 +606,8 @@ class MedutConfig {
       sessionExpiresSeconds: sessionExpiresSeconds,
       sessionMinSeSeconds: sessionMinSeSeconds,
       mosMethod: mosMethod,
+      opusApplication: opusApplication,
+      audioPtimeMs: audioPtimeMs,
     );
   }
 
@@ -690,6 +704,8 @@ class MedutConfig {
         traceSdpDiff: traceSdpDiff,
         pcapPath: pcapPath,
         logLevel: logLevel,
+        opusApplication: opusApplication?.raw,
+        audioPtimeMs: audioPtimeMs,
       );
 }
 

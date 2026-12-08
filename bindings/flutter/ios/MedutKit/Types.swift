@@ -127,3 +127,13 @@ public enum LogLevel: Int, Sendable, CaseIterable {
     case off = -1
     case error = 0, warning, info, debug
 }
+
+/// Opus encoder application mode (medut_opus_application_t).
+public enum OpusApplication: Int, Sendable, CaseIterable {
+    /// Speech-tuned (default): SILK/Hybrid at low bitrates, optimal in-band FEC, OPUS_SIGNAL_VOICE.
+    case voip = 0
+    /// General-purpose / music tuning.
+    case audio
+    /// Minimal algorithmic lookahead (~2.5 ms); disables speech modes and FEC.
+    case restrictedLowDelay
+}
