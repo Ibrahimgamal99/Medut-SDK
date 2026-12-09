@@ -20,7 +20,9 @@ endif()
 set(_medut_lib "${CMAKE_CURRENT_SOURCE_DIR}/${_medut_arch}/medut.so")
 if(NOT EXISTS "${_medut_lib}")
   message(FATAL_ERROR "medut: ${_medut_lib} is missing; run the "
-    "desktop-libs.yml workflow with commit=true")
+    "desktop-libs.yml workflow with commit=true, or "
+    "scripts/build-linux-portable.sh")
 endif()
 
+# Flutter's generated_plugins.cmake reads <plugin name>_bundled_libraries.
 set(medut_bundled_libraries "${_medut_lib}" PARENT_SCOPE)

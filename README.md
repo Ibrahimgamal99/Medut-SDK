@@ -103,14 +103,20 @@ common deployments is in [TLS and WSS](docs/guides/tls_wss.md) and
 
 | Platform | Shared library | Static archive | TLS backend |
 |---|---|---|---|
-| Linux x86_64 | `dist/linux/x86_64/medut.so` | `medut.a` | OpenSSL (embedded) |
+| Linux x86_64 · aarch64 | `dist/linux/<arch>/medut.so` | `medut.a` | OpenSSL (system; embedded with `MEDUT_PORTABLE=1`) |
 | macOS universal | `dist/macos/universal/medut.dylib` | `medut.a` | OpenSSL (embedded) |
-| Windows x64 | `dist\windows\x64\medut.dll` | `bare.lib` | OpenSSL (embedded via vcpkg) |
+| Windows x64 · arm64 | `dist\windows\<arch>\medut.dll` | `bare.lib` | OpenSSL (embedded via vcpkg) |
 | Android arm64-v8a · armeabi-v7a · x86_64 | `dist/android/<ABI>/libmedut.so` | `medut.a` | OpenSSL (embedded, built from source) |
 | iOS device + simulator | `dist/ios/Medut.xcframework` | — | OpenSSL (embedded, built from source) |
 
 Shared libraries are **fully self-contained** — OpenSSL, zlib, and the audio
 dependencies are baked in, so nothing extra is needed at runtime.
+
+The Flutter plugin ships prebuilt desktop cores for Linux and Windows, x64 and
+arm64 (`bindings/flutter/{linux,windows}/<arch>/`): the Linux ones are built
+in the manylinux2014 image (glibc 2.17+, OpenSSL linked in, need only
+`libpulse.so.0` and zlib). The **Desktop libraries** workflow
+(`.github/workflows/desktop-libs.yml`) builds, checks and commits them.
 
 ## Language bindings
 
@@ -179,10 +185,11 @@ bash bindings/cpp/build.sh           # builds the examples
 ```
 
 **Windows (PowerShell)** — needs Visual Studio 2022, CMake in `PATH`, and
-[vcpkg](https://vcpkg.io) with `vcpkg install openssl zlib:x64-windows-static-md`:
+[vcpkg](https://vcpkg.io) with `vcpkg install openssl:x64-windows-static-md zlib:x64-windows-static-md`
+(`arm64-windows-static-md` for `-Arch arm64`):
 
 ```powershell
-.\scripts\build-windows.ps1          # dist\windows\x64\medut.dll + bare.lib
+.\scripts\build-windows.ps1          # dist\windows\<arch>\medut.dll + bare.lib; -Arch x64|arm64
 cd bindings\cpp
 .\build-examples.ps1
 .\build\Release\quickstart.exe examples\account.json

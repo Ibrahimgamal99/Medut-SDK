@@ -431,11 +431,16 @@ After a core change, refresh them with the **Desktop libraries** workflow
 (`gh workflow run desktop-libs.yml -f commit=true`). It builds each one on a
 native runner, checks its exports and dependencies and loads it (the Linux
 ones on glibc 2.17), runs `test/medut_smoke_test.dart` against the x64 ones,
-and commits them. Locally, `scripts/build-linux.sh` builds against the system
-OpenSSL into `dist/` without touching the committed ones (test it with
-`MEDUT_LIB=../../dist/linux/x86_64/medut.so flutter test`), and
-`scripts/build-windows.ps1 [-Arch x64|arm64]` refreshes
-`windows/<arch>/medut.dll`.
+and commits them. Locally:
+
+- `scripts/build-linux.sh` builds against the system OpenSSL into `dist/`
+  without touching the committed cores; test it with
+  `MEDUT_LIB=../../dist/linux/x86_64/medut.so flutter test`.
+- `scripts/build-linux-portable.sh` builds the shipped kind of core in the
+  manylinux2014 image (see its header for the `docker run` line) and
+  refreshes `linux/<arch>/medut.so`.
+- `scripts/build-windows.ps1 [-Arch x64|arm64]` refreshes
+  `windows/<arch>/medut.dll`.
 
 On macOS, build `medut.dylib` with `scripts/build-macos.sh` and ship it on the
 library search path. Any platform can load the library from a given path:
@@ -501,8 +506,13 @@ ANDROID_NDK=$HOME/Android/Sdk/ndk/<ver> ./scripts/build-android.sh
 # bindings/flutter/ios/Frameworks:
 ./scripts/build-ios.sh
 
-# Linux core, for the desktop backend and its tests:
+# Linux core, for the desktop backend and its tests (system OpenSSL, into
+# dist/; the plugin's committed linux/<arch>/medut.so is left alone):
 ./scripts/build-linux.sh
+
+# Desktop cores the plugin ships (linux/<arch>, windows/<arch>): CI builds and
+# commits them; see Desktop above.
+gh workflow run desktop-libs.yml -f commit=true
 ```
 
 The prebuilt cores are tracked in git, and a rebuild reaches consumers only
@@ -513,7 +523,9 @@ Tests:
 - **Dart, mobile backend:** `bindings/flutter/test/medut_test.dart`, with
   the native side faked at the Pigeon channels.
 - **Dart, desktop backend:** `bindings/flutter/test/medut_smoke_test.dart`
-  against `dist/linux/x86_64/medut.so` (skipped when it is not built), and
+  against the plugin's core for the host (`linux/<arch>/medut.so` or
+  `windows/<arch>/medut.dll`; `MEDUT_LIB=<path>` for another build;
+  skipped when it is missing), and
   `test/e2e_asterisk_test.dart` against a local Asterisk (skipped when none
   listens on 127.0.0.1:8089).
 - **Native SDKs:** tested by their own suites, `bindings/kotlin/desktop-test`

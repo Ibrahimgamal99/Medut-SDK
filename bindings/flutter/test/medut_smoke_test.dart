@@ -1,11 +1,12 @@
 /// Desktop smoke test for the FFI backend against the core the plugin ships
-/// for this host: `linux/<arch>/medut.so` (scripts/build-linux.sh) or
-/// `windows/<arch>/medut.dll` (.github/workflows/desktop-libs.yml,
-/// scripts/build-windows.ps1). MEDUT_LIB=<path> tests another build instead,
-/// such as a local `scripts/build-linux.sh` one in dist/. Skipped on other
-/// hosts or when the library is missing.
+/// for this host: `linux/<arch>/medut.so` (scripts/build-linux-portable.sh,
+/// .github/workflows/desktop-libs.yml) or `windows/<arch>/medut.dll`
+/// (desktop-libs.yml, scripts/build-windows.ps1). MEDUT_LIB=<path> tests
+/// another build instead, such as a local `scripts/build-linux.sh` one in
+/// dist/. Skipped on other hosts or when the library is missing.
 ///
 /// Run: flutter test test/medut_smoke_test.dart
+///      MEDUT_LIB=../../dist/linux/x86_64/medut.so flutter test test/medut_smoke_test.dart
 @Timeout(Duration(minutes: 2))
 library;
 
@@ -54,15 +55,15 @@ void main() {
         c.medut_net_event_t.MEDUT_NET_CALL_ICE_FAILED);
     expect(QualityIssue.mediaStall.raw,
         c.medut_quality_issue_t.MEDUT_QUALITY_MEDIA_STALL);
-    expect(
-        OpusApplication.restrictedLowDelay.raw,
-        c.medut_opus_application_t.MEDUT_OPUS_APP_RESTRICTED_LOWDELAY);
     expect(PushProvider.fcm.raw,
         c.medut_push_provider_t.MEDUT_PUSH_PROVIDER_FCM);
     expect(ReliableProvisionalMode.required.raw,
         c.medut_100rel_mode_t.MEDUT_100REL_REQUIRED);
     expect(IceHandover.failFast.raw,
         c.medut_ice_handover_t.MEDUT_ICE_HANDOVER_FAIL_FAST);
+    expect(
+        OpusApplication.restrictedLowDelay.raw,
+        c.medut_opus_application_t.MEDUT_OPUS_APP_RESTRICTED_LOWDELAY);
     expect(MedutError.forbidden.raw, c.medut_error_t.MEDUT_ERR_FORBIDDEN);
     expect(MedutError.tlsCertificate.raw, c.medut_error_t.MEDUT_ERR_TLS_CERT);
   });

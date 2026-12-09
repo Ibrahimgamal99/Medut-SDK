@@ -23,4 +23,5 @@ if(NOT EXISTS "${_medut_lib}")
     "desktop-libs.yml workflow with commit=true, or scripts/build-windows.ps1")
 endif()
 
+# Flutter's generated_plugins.cmake reads <plugin name>_bundled_libraries.
 set(medut_bundled_libraries "${_medut_lib}" PARENT_SCOPE)
