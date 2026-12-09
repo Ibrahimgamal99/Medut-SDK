@@ -384,18 +384,21 @@ Reading them together is what separates "no media at all" from "media flowing
 one way": `mic NaN / spk NaN` with zero RTP counters is a dead call, while
 `mic -127.0 / spk -35.0` with healthy counters is a capture problem.
 
-### "No common audio or video codecs" that is not about codecs
+### An incoming call refused for "no common media"
 
-The stack disables a stream whose media profile it cannot match and then reports
-the call as having no common codecs. An account offering `RTP/AVP` against a
-peer offering `UDP/TLS/RTP/SAVPF` fails with a full, perfectly compatible codec
-list on both sides. When the account offers no encryption the SDK says so
-instead:
+An incoming offer that leaves nothing to answer is refused with 488, and the
+call's FAILED/ENDED `reason` says why, from the offer's `m=audio` line:
 
-> No common media: this account offers unencrypted RTP and the peer requires
-> encrypted media (set media_enc, e.g. DTLS-SRTP)
+| `reason` | Cause |
+|---|---|
+| No common media: the offer has no audio stream | No `m=audio` line at all (FreeSWITCH bridges with one when it found no codec for the leg). |
+| No common media: the offer's audio stream is disabled | `m=audio 0 …` |
+| No common media: this account offers unencrypted RTP and the peer requires encrypted media (set media_enc, e.g. DTLS-SRTP) | The offer is `RTP/SAVP`, `RTP/SAVPF` or `UDP/TLS/RTP/SAVPF` and the account has no `media_enc`. A WSS/WebRTC-facing PBX always offers `SAVPF`. |
+| No common media: the peer offers RTP/AVP and this account RTP/SAVP (media_enc) | Another profile mismatch, here plain RTP to an SDES account. |
+| No common audio codecs | The profile matches; no codec does. |
 
-A WSS/WebRTC-facing PBX always offers `SAVPF`; set `media_enc` to DTLS-SRTP.
+Up to 2.1.0 every one of these read "...the peer requires encrypted media" on
+an account without `media_enc`.
 
 ---
 

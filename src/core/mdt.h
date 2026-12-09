@@ -215,6 +215,9 @@ bool mdt_call_menc_pending(const struct mdt_call *ec);
 uint32_t mdt_call_rx_packets(const struct mdt_call *ec);
 /* The negotiated TX codec name, NULL before negotiation. */
 const char *mdt_call_codec_name(const struct mdt_call *ec);
+/* The last SDP body sent (remote false) or received (remote true), as text;
+ * NULL before the first. */
+const char *mdt_call_sdp_text(const struct mdt_call *ec, bool remote);
 
 /* The negotiated remote format of the audio stream. */
 struct mdt_rfmt {

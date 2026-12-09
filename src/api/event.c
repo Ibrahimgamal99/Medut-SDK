@@ -274,31 +274,6 @@ void bsdk_event_post(const medut_event_t *ev)
 
 /* ── Engine event hooks (core/mdt_events.h; run on re_main) ────────────────── */
 
-/**
- * True when the engine's "no common codecs" is really a media-encryption
- * mismatch.
- *
- * Only claimed when this account offers no encryption at all: that is the case
- * where the codec lists are irrelevant and the profile is certain to be the
- * problem.  The opposite direction (we require encryption, peer offers plain
- * RTP) is left with the engine's own wording — the peer's capabilities are not
- * ours to describe, and a genuine codec mismatch is still possible there.
- */
-static bool codec_reason_is_really_menc(const char *reason,
-                                        const struct medut_account *acct)
-{
-	medut_media_enc_t enc;
-
-	if (!reason || !acct)
-		return false;
-
-	if (!strstr(reason, "common audio") && !strstr(reason, "common media"))
-		return false;
-
-	enc = acct->cfg.media_enc ? acct->cfg.media_enc : g_bsdk.cfg.media_enc;
-	return enc == MEDUT_MEDIA_ENC_NONE;
-}
-
 void bsdk_ev_reg_sending(struct medut_account *acct)
 {
 	medut_event_t ev = {0};
@@ -710,23 +685,6 @@ void bsdk_ev_call_closed(struct medut_call *lc,
 		}
 		else if (cert_err) {
 			str_ncpy(qev->buf, cert_reason, sizeof(qev->buf));
-			qev->ev.u.call_state.reason = qev->buf;
-		}
-		else if (reason && codec_reason_is_really_menc(reason, acct)) {
-			/* The engine disables a stream whose media profile it
-			 * cannot match and then reports the call as having
-			 * no common codecs.  When the profiles differ that
-			 * message is actively misleading: an account
-			 * offering RTP/AVP against a peer offering
-			 * UDP/TLS/RTP/SAVPF fails with a full codec list on
-			 * both sides and nothing wrong with any of them.
-			 * Name the real mismatch. */
-			str_ncpy(qev->buf,
-			         "No common media: this account offers "
-			         "unencrypted RTP and the peer requires "
-			         "encrypted media (set media_enc, e.g. "
-			         "DTLS-SRTP)",
-			         sizeof(qev->buf));
 			qev->ev.u.call_state.reason = qev->buf;
 		}
 		else if (reason) {

@@ -72,6 +72,8 @@ struct mdt_call {
 	uint16_t scode;           /**< Termination status code              */
 	uint16_t progr_scode;     /**< Last provisional response (180, 183) */
 	char progr_reason[64];    /**< ... and its reason phrase            */
+	char *sdp_ltext;          /**< Last SDP body sent, as text          */
+	char *sdp_rtext;          /**< Last SDP body received, as text      */
 	mdt_call_event_h *eh;         /**< Event handler                        */
 	mdt_call_dtmf_h *dtmfh;       /**< DTMF handler                         */
 	void *arg;                /**< Handler argument                     */
@@ -312,6 +314,20 @@ int mdt_call_update_media(struct mdt_call *call)
 }
 
 
+/* Keep the SDP body in mb (from its position to its end) as the last one
+ * sent or received; see mdt_call_sdp_text(). */
+static void call_keep_sdp(struct mdt_call *call, bool remote,
+			  const struct mbuf *mb)
+{
+	char **textp = remote ? &call->sdp_rtext : &call->sdp_ltext;
+
+	*textp = mem_deref(*textp);
+	if (mb && mbuf_get_left(mb))
+		(void)re_sdprintf(textp, "%b", mbuf_buf(mb),
+				  mbuf_get_left(mb));
+}
+
+
 static int update_media(struct mdt_call *call)
 {
 	int err;
@@ -364,6 +380,8 @@ static void call_destructor(void *arg)
 	mem_deref(call->diverter_uri);
 	mem_deref(call->audio);
 	mem_deref(call->sdp);
+	mem_deref(call->sdp_ltext);
+	mem_deref(call->sdp_rtext);
 	mem_deref(call->mnats);
 	mem_deref(call->mencs);
 	mem_deref(call->sub);
@@ -1185,11 +1203,14 @@ int mdt_call_respond(struct mdt_call *call, uint16_t scode)
 			return err;
 	}
 
-	bsdk_ev_call_sdp(bsdk_call_find(call), false, call->got_offer);
-
 	err = sdp_encode(&desc, call->sdp, !call->got_offer);
 	if (err)
 		return err;
+
+	/* After the encode, so the negotiation event this may complete
+	 * carries the answer being sent. */
+	call_keep_sdp(call, false, desc);
+	bsdk_ev_call_sdp(bsdk_call_find(call), false, call->got_offer);
 
 	if (scode >= 200 && scode < 300) {
 		err = sipsess_answer(call->sess, scode, "Answering", desc,
@@ -1242,12 +1263,18 @@ int mdt_call_hold(struct mdt_call *call, bool hold)
 }
 
 
-int mdt_call_sdp_get(const struct mdt_call *call, struct mbuf **descp, bool offer)
+int mdt_call_sdp_get(struct mdt_call *call, struct mbuf **descp, bool offer)
 {
+	int err;
+
 	if (!call)
 		return EINVAL;
 
-	return sdp_encode(descp, call->sdp, offer);
+	err = sdp_encode(descp, call->sdp, offer);
+	if (!err)
+		call_keep_sdp(call, false, *descp);
+
+	return err;
 }
 
 
@@ -1554,6 +1581,7 @@ static int sipsess_offer_handler(struct mbuf **descp,
 				" %m\n", err);
 			return err;
 		}
+		call_keep_sdp(call, true, msg->mb);
 
 		if (detect_hold_resume(&held, call, old_rdir, true))
 			hold_report(call);
@@ -1576,6 +1604,7 @@ static int sipsess_offer_handler(struct mbuf **descp,
 	err = sdp_encode(descp, call->sdp, !got_offer);
 	if (err)
 		return err;
+	call_keep_sdp(call, false, *descp);
 
 	bsdk_ev_call_sdp(bsdk_call_find(call), false, got_offer);
 	return 0;
@@ -1609,6 +1638,7 @@ static int sipsess_answer_handler(const struct sip_msg *msg, void *arg)
 		MDT_WARN("call: could not decode SDP answer: %m\n", err);
 		return err;
 	}
+	call_keep_sdp(call, true, msg->mb);
 
 	if (detect_hold_resume(&held, call, old_rdir, false))
 		hold_report(call);
@@ -1951,6 +1981,42 @@ static bool have_common_audio_codecs(const struct mdt_call *call)
 
 
 
+/* Why an offer leaves nothing to answer, from its m=audio line.  The SDP
+ * layer disables a stream whose profile does not match ours (it answers
+ * port 0), and from there on that looks like a codec mismatch, so tell
+ * them apart here: no audio at all, a profile mismatch, or codecs. */
+static const char *no_common_media_reason(const struct mdt_call *call,
+					  char *buf, size_t sz)
+{
+	const struct sdp_media *m =
+		mdt_stream_sdpmedia(mdt_audio_strm(call->audio));
+	const char *sdp = call->sdp_rtext;
+	struct pl port, proto;
+
+	if (!sdp || re_regex(sdp, str_len(sdp), "m=audio [0-9]+ [^ \r\n]+",
+			     &port, &proto))
+		return "No common media: the offer has no audio stream";
+
+	if (!pl_u32(&port))
+		return "No common media: the offer's audio stream is disabled";
+
+	/* The offer names a port and the SDP layer kept none: it did not
+	 * take the profile. */
+	if (sdp_media_rport(m))
+		return "No common audio codecs";
+
+	if (!call->ua->mencp && !re_regex(proto.p, proto.l, "SAVP"))
+		return "No common media: this account offers unencrypted RTP "
+		       "and the peer requires encrypted media (set "
+		       "media_enc, e.g. DTLS-SRTP)";
+
+	(void)re_snprintf(buf, sz, "No common media: the peer offers %r and "
+			  "this account %s (media_enc)", &proto,
+			  sdp_media_proto(m));
+	return buf;
+}
+
+
 static bool valid_addressfamily(struct mdt_call *call, const struct mdt_stream *strm)
 {
 	struct sdp_media *m;
@@ -2054,6 +2120,7 @@ int mdt_call_sess_accept(struct mdt_call *call, struct sipsess_sock *sess_sock,
 		err = sdp_decode(call->sdp, msg->mb, true);
 		if (err)
 			return err;
+		call_keep_sdp(call, true, msg->mb);
 
 		/*
 		 * Each media description in the SDP answer MUST
@@ -2075,13 +2142,17 @@ int mdt_call_sess_accept(struct mdt_call *call, struct sipsess_sock *sess_sock,
 		 * offer has been parsed
 		 */
 		if (!have_common_audio_codecs(call)) {
-			MDT_INFO("call: no common audio codecs - rejected\n");
+			char rbuf[160];
+			const char *why = no_common_media_reason(call, rbuf,
+								 sizeof(rbuf));
+
+			MDT_INFO("call: %s - rejected\n", why);
 
 			sip_treply(NULL, g_sip.sip, msg,
 				   488, "Not Acceptable Here");
 
 			call_event_handler(call, MDT_CALL_EVENT_CLOSED,
-					   "No common audio codecs");
+					   "%s", why);
 
 			return 0;
 		}
@@ -2217,6 +2288,9 @@ static void sipsess_progr_handler(const struct sip_msg *msg, void *arg)
 	}
 	else
 		media = false;
+
+	if (media)
+		call_keep_sdp(call, true, msg->mb);
 
 	switch (msg->scode) {
 
@@ -2779,6 +2853,19 @@ bool mdt_call_is_remote_hold(const struct mdt_call *call)
 bool mdt_call_got_offer(const struct mdt_call *call)
 {
 	return call ? call->got_offer : false;
+}
+
+
+/* The last SDP body sent (remote false) or received (remote true), as
+ * text, or NULL.  MEDUT_EV_SDP_NEGOTIATION carries it: the SDK's call
+ * wrapper does not exist yet when an outgoing call's offer is encoded or an
+ * incoming call's offer decoded, so the call keeps them. */
+const char *mdt_call_sdp_text(const struct mdt_call *call, bool remote)
+{
+	if (!call)
+		return NULL;
+
+	return remote ? call->sdp_rtext : call->sdp_ltext;
 }
 
 

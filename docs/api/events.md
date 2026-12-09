@@ -184,8 +184,8 @@ Emitted after SDP offer/answer exchange (when `cfg.trace_sdp_diff = true`).
 | Field | Type | Description |
 |---|---|---|
 | `call` | handle | |
-| `local_sdp` | `const char *` | Full local SDP |
-| `remote_sdp` | `const char *` | Full remote SDP |
+| `local_sdp` | `const char *` | The SDP we sent in this exchange: our offer, or our answer to the peer's (up to 4095 bytes) |
+| `remote_sdp` | `const char *` | The SDP the peer sent in it (up to 4095 bytes) |
 | `negotiated_codec` | `const char *` | e.g. `"opus/48000/2"` |
 | `negotiated_crypto` | `const char *` | `"NONE"`, `"SDES"`, `"DTLS-SRTP"` |
 | `rejected_codecs` | `const char * const *` | NULL-terminated array |

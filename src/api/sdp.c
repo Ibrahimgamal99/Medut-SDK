@@ -59,7 +59,13 @@ void bsdk_sdp_note(struct medut_call *lc, bool remote)
 	qev->ev.u.sdp.negotiated_crypto = qev->buf + off;
 
 	/* SDP text lives in the call wrapper's stable buffers (valid for the
-	 * lifetime of the call handle, which outlives this event delivery). */
+	 * lifetime of the call handle, which outlives this event delivery).
+	 * The engine keeps the last body each way; copy this negotiation's. */
+	const char *ltext = mdt_call_sdp_text(lc->ec, false);
+	const char *rtext = mdt_call_sdp_text(lc->ec, true);
+	str_ncpy(lc->local_sdp, ltext ? ltext : "", sizeof(lc->local_sdp));
+	str_ncpy(lc->remote_sdp, rtext ? rtext : "", sizeof(lc->remote_sdp));
+
 	if (lc->local_sdp[0])
 		qev->ev.u.sdp.local_sdp = lc->local_sdp;
 	if (lc->remote_sdp[0])

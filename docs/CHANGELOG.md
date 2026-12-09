@@ -4,6 +4,34 @@ All notable changes to Medut are documented here.
 
 ---
 
+## [Unreleased]
+
+### Fixes
+
+- **`MEDUT_EV_SDP_NEGOTIATION` carries the SDP.** `local_sdp` and
+  `remote_sdp` have been NULL (empty in every binding) since 2.0.0: nothing
+  filled the buffers they point to. The call now keeps the last SDP body
+  sent and received, and the event carries this exchange's offer and
+  answer, including an outgoing call's first offer and an incoming call's
+  offer, which are handled before the SDK's call object exists.
+- **An incoming offer refused for "no common media" says why.** Every such
+  refusal on an account without `media_enc` used to read "...the peer
+  requires encrypted media", even for an offer with no audio stream or a
+  plain codec mismatch. The reason now comes from the offer's `m=audio` line:
+  no audio stream, a disabled one, encrypted media to an unencrypted
+  account, another profile mismatch (plain RTP to an SDES account), or no
+  common codec. See `docs/guides/debugging.md`.
+
+### Tests
+
+- `test/sdp_event_test.c` (in `run-integration.sh`): both SDP bodies on an
+  outgoing and an incoming call, and the reason for each refused offer.
+- `test/interop/pbx_check.c`: through the test/interop Asterisk or
+  FreeSWITCH, per-call headers, the RINGING reason, Opus mode and packet
+  time on an echo call, the SDP event, and ICE.
+
+---
+
 ## [2.1.0] — 2026-12-08
 
 Per-call INVITE headers, Opus application mode and packet time, WebRTC AEC
