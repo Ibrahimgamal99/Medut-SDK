@@ -92,6 +92,14 @@ desktop.ini
 /test/unit/test_ice_mod
 /test/unit/test_ice_pair
 /test/unit/test_ice_turn_stream
+/test/unit/test_mos
+/test/unit/test_url_parser
+/test/unit/test_mwi_parser
+/test/unit/test_codec_str
+/test/unit/test_transport_str
+/test/unit/test_ws_pin
+/test/unit/test_audio_external
+/test/unit/test_fmtp_bitrate
 /test/unit/test_ice_sdp
 /test/unit/test_dispatch_starve
 /test/unit/test_sip_status
