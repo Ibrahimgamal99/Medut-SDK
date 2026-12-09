@@ -119,6 +119,29 @@ default response rather than a code you choose.
 medut_call_hangup(call);   // sends BYE; fires MEDUT_EV_CALL_STATE (ENDED)
 ```
 
+### How long a call handle lasts
+
+A call handle stays valid until the call's terminal `MEDUT_EV_CALL_STATE`
+(ENDED, CANCELLED or FAILED) is done with: when your event callback returns,
+or, with `cfg.deliver_owned_events`, when you release that event. The SDK
+frees the call then, and any use of the handle afterwards, even
+`medut_call_hangup()`, touches freed memory. Events queued behind the
+terminal one (final stats, ICE, quality alerts) still carry the handle: to
+compare, not to pass back in. To read an ended call later, take events owned
+and hold its terminal event for as long as you need the handle; you can
+release it at any time, even after `medut_shutdown()`. `medut_shutdown()`
+frees every call still up, without a terminal event.
+
+The Kotlin, Swift, Flutter and Python bindings do this for you: a `Call`
+stays usable after its call has ended. In Python, a method that needs a live
+call raises `medut.CallEndedError`, `hangup()` does nothing, and `info()`,
+`stats()`, `record_stop()`, `is_held()` and `is_muted()` go on working;
+`call.is_ended()` says which applies. After `medut.shutdown()` the methods
+raise `RuntimeError`, `hangup()` does nothing and the `is_*()` read `False`.
+Every event about a call carries the same `Call` object, so `ev.call is
+my_call` works; an event that comes after an ended `Call` has been
+garbage-collected has `ev.call` set to `None`.
+
 ## Hold and resume
 
 ```c
@@ -224,8 +247,10 @@ final moved = ev.call.transferAccept();    // or ev.call.transferReject()
 ## Call information
 
 `medut_call_get_info()` returns the call's identity and timing — as opposed to
-`medut_call_get_stats()`, which is the per-tick media numbers. It is safe to
-call at any point in the call's life, including after it has ended.
+`medut_call_get_stats()`, which is the per-tick media numbers. It can be
+called at any point in the call's life, and after it has ended while the
+handle is still valid (see [How long a call handle lasts](#how-long-a-call-handle-lasts));
+an ended call reports only its `state` and `duration_ms`.
 
 ```c
 medut_call_info_t info;

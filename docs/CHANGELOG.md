@@ -40,6 +40,8 @@ All notable changes to Medut are documented here.
     `account.call()` returned, instead of a new wrapper each time. An event
     that arrives after an ended `Call` has been collected has `ev.call` set
     to `None`.
+- **`medut.h` says how long a handle is valid**, under "Opaque handles"; see
+  also `docs/api/calls.md`.
 
 ### Tests
 

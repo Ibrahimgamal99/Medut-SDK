@@ -66,6 +66,24 @@ MEDUT_EXPORT const char *medut_strerror(int err);
 
 /* ── Opaque handles ───────────────────────────────────────────────────────── */
 
+/*
+ * An account handle is valid from medut_account_create() until
+ * medut_account_destroy() or medut_shutdown().
+ *
+ * A call handle is valid from the moment the SDK hands it out (from
+ * medut_call_invite(), medut_call_transfer_accept() or
+ * MEDUT_EV_INCOMING_CALL) until the call's terminal MEDUT_EV_CALL_STATE
+ * (ENDED, CANCELLED or FAILED) is done with: when the event callback
+ * returns, or, with cfg.deliver_owned_events, when that event is released.
+ * The SDK frees the call then, so any use of the handle afterwards, even
+ * medut_call_hangup(), touches freed memory.  Events queued behind the
+ * terminal one (final stats, ICE, quality) still name the handle: compare it,
+ * don't pass it in.  To keep reading an ended call (medut_call_get_info(),
+ * medut_call_get_stats()), deliver events owned and hold its terminal event
+ * until you are done with the handle; that event can be released at any
+ * time, even after medut_shutdown().  medut_shutdown() frees every call
+ * still live, without a terminal event.
+ */
 typedef struct medut_account  *medut_account_handle_t;
 typedef struct medut_call     *medut_call_handle_t;
 
@@ -1870,7 +1888,9 @@ MEDUT_EXPORT int medut_call_invite_with_headers(medut_account_handle_t acct,
 /** Answer an incoming call (received via MEDUT_EV_INCOMING_CALL). */
 MEDUT_EXPORT int medut_call_answer(medut_call_handle_t call);
 
-/** Terminate a call with BYE. */
+/** Terminate a call with BYE (CANCEL while it is being set up).  Not on a
+ *  handle whose terminal call-state event is done with: see "Opaque
+ *  handles" above. */
 MEDUT_EXPORT int medut_call_hangup(medut_call_handle_t call);
 
 /**

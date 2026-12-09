@@ -1,7 +1,6 @@
  
             const char *medut_version(void);
  const char *medut_strerror(int err);
-
 typedef struct medut_account *medut_account_handle_t;
 typedef struct medut_call *medut_call_handle_t;
 
