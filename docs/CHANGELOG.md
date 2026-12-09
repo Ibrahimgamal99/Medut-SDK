@@ -6,6 +6,15 @@ All notable changes to Medut are documented here.
 
 ## [Unreleased]
 
+### Features
+
+- **iOS: `MedutCallKit.updateCallerName(_:name:)`** shows the app's own name
+  for a call in the system call UI, e.g. a contact name the app has looked
+  up (CallKit otherwise keeps the SIP display name, or the number). It
+  returns `false` while CallKit does not have the call yet.
+- **iOS: `CallKitOptions.unknownCallerName`** replaces "Incoming call" for a
+  push that names no caller, so it can be in the app's language.
+
 ### Fixes
 
 - **`MEDUT_EV_SDP_NEGOTIATION` carries the SDP.** `local_sdp` and

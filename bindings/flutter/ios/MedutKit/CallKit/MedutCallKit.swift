@@ -15,6 +15,9 @@ public struct CallKitOptions: Sendable {
     public var includesCallsInRecents = true
     public var maximumCallGroups = 1
     public var maximumCallsPerCallGroup = 1
+    /// What the system call UI shows for a push that names no caller (no
+    /// name, no URI), in the app's language; nil shows "Incoming call".
+    public var unknownCallerName: String?
 
     public init() {}
 }
@@ -220,6 +223,25 @@ public final class MedutCallKit: NSObject, @unchecked Sendable, CXProviderDelega
             provider.reportCall(with: ph.uuid, endedAt: Date(), reason: .failed)
         }
         provider.invalidate()
+    }
+
+    /// Show `name` as the caller of `call` in the system call UI, e.g. the
+    /// app's own contact name once it knows it (CallKit otherwise shows the
+    /// SIP display name, or the number).  Any thread.  Returns false, and
+    /// changes nothing, when CallKit does not have this call (yet): an
+    /// incoming call is reported when its INVITE is delivered.
+    @discardableResult
+    public func updateCallerName(_ call: Call, name: String) -> Bool {
+        let shown = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !shown.isEmpty else { return false }
+        let provider: CXProvider? = lock.locked {
+            calls[call.id] === call ? self.provider : nil
+        }
+        guard let provider = provider else { return false }
+        let callUpdate = self.update(for: call)
+        callUpdate.localizedCallerName = shown
+        DispatchQueue.main.async { provider.reportCall(with: call.id, updated: callUpdate) }
+        return true
     }
 
     /// True when this call is a CallKit call, so app-initiated actions on it
@@ -766,9 +788,11 @@ public final class MedutCallKit: NSObject, @unchecked Sendable, CXProviderDelega
 
     /// The caller as a push announces it, before there is a SIP call.
     private func pushUpdate(callerName: String?, callerURI: String?) -> CXCallUpdate {
+        let unknown = lock.locked { options.unknownCallerName }
         let update = CXCallUpdate()
         update.remoteHandle = handle(for: callerURI ?? "")
-        update.localizedCallerName = callerName ?? callerURI.map(MedutCallKit.userPart) ?? "Incoming call"
+        update.localizedCallerName = callerName ?? callerURI.map(MedutCallKit.userPart)
+            ?? unknown.flatMap { $0.isEmpty ? nil : $0 } ?? "Incoming call"
         update.supportsHolding = true
         update.supportsGrouping = false
         update.supportsUngrouping = false
