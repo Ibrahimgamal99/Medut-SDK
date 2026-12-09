@@ -46,11 +46,11 @@ jobs:
     steps:
       # Full history: the staleness check below compares each core's source
       # commit with this one.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
@@ -135,7 +135,7 @@ jobs:
           [ "$(ls "${OUT}" | wc -l)" -eq 4 ] || { echo "::error::expected 4 wheels"; exit 1; }
           twine check --strict "${OUT}"/*.whl
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: wheels
           path: ${{ runner.temp }}/wheels/*.whl
@@ -160,7 +160,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     name: Test wheel · ${{ matrix.name }}
     steps:
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
@@ -173,7 +173,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libpulse0
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: wheels
           path: wheels
@@ -188,7 +188,7 @@ jobs:
       - name: Import
         run: python -c "import medut; from medut._loader import ffi, lib, _find_lib; print(_find_lib()); print('medut', ffi.string(lib.medut_version()).decode())"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           sparse-checkout: bindings/python/ci
           path: src
@@ -209,7 +209,7 @@ jobs:
     permissions:
       id-token: write   # Trusted Publishing
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: wheels
           path: dist

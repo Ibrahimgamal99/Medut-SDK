@@ -37,7 +37,7 @@ jobs:
     runs-on: ubuntu-22.04
     name: Android · libmedut.so
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install build tools
         run: |
@@ -59,7 +59,7 @@ jobs:
         run: bash scripts/build-android.sh
 
       - name: Upload jniLibs
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: android-jniLibs
           path: bindings/kotlin/medut/src/main/jniLibs/
@@ -70,7 +70,7 @@ jobs:
     runs-on: macos-15
     name: iOS · Medut.xcframework
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       # Builds the core for the three slices, verifies the exports, and
       # stages the framework in bindings/flutter/ios/Frameworks.
@@ -87,7 +87,7 @@ jobs:
             "$RUNNER_TEMP/Medut.xcframework.zip"
 
       - name: Upload xcframework
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: ios-xcframework-zip
           path: ${{ runner.temp }}/Medut.xcframework.zip
@@ -100,14 +100,14 @@ jobs:
     runs-on: ubuntu-22.04
     name: Commit libraries
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: android-jniLibs
           path: bindings/kotlin/medut/src/main/jniLibs/
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: ios-xcframework-zip
           path: ${{ runner.temp }}
