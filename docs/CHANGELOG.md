@@ -6,8 +6,10 @@ All notable changes to Medut are documented here.
 
 ## [2.1.0] — 2026-12-08
 
-Ported from the sibling echo-sdk tree (its work from 2026-11-20 to
-2026-12-08), plus one fix of Medut's own.
+Per-call INVITE headers, Opus application mode and packet time, WebRTC AEC
+on webrtc-audio-processing 2.x, and fixes: a shutdown crash on Windows, ICE
+with an answer whose `c=` is not a candidate, saved iOS accounts, and a
+Python exit crash.
 
 ### Headers on one call's INVITE; RINGING says 180 or 183
 
