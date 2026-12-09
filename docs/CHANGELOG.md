@@ -4,7 +4,7 @@ All notable changes to Medut are documented here.
 
 ---
 
-## [Unreleased]
+## [2.1.0] — 2026-12-08
 
 Ported from the sibling echo-sdk tree (its work from 2026-11-20 to
 2026-12-08), plus one fix of Medut's own.
