@@ -166,7 +166,12 @@ jobs:
 
       - name: Runtime libraries
         if: runner.os == 'Linux'
-        run: sudo apt-get install -y --no-install-recommends libpulse0
+        # The runner image's package index can name versions the mirror no
+        # longer has (404 on install); refresh it first, as desktop-libs.yml
+        # does.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libpulse0
 
       - uses: actions/download-artifact@v4
         with:
