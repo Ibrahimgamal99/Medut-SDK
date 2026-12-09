@@ -21,11 +21,34 @@ All notable changes to Medut are documented here.
   no audio stream, a disabled one, encrypted media to an unencrypted
   account, another profile mismatch (plain RTP to an SDES account), or no
   common codec. See `docs/guides/debugging.md`.
+- **Python: a `Call` is safe to use after its call has ended.** It kept
+  only the native handle, which the SDK frees once the call's terminal event
+  has been delivered, so `hangup()` in an `ended` handler, or any method
+  later, reached into freed memory (a crash, or a quiet corruption).
+  - The binding now takes events owned. Each `Call` keeps its call's
+    terminal event, and with it the native call, until the `Call` is
+    garbage-collected, as the Kotlin, Swift and Flutter bindings do.
+  - On an ended call, `hangup()` does nothing, and `info()`, `stats()`,
+    `record_stop()`, `is_held()` and `is_muted()` go on working. Every other
+    method raises the new `medut.CallEndedError` (a `RuntimeError`). That
+    includes `mute()` and `mute_rx()`, which never raised before.
+  - After `shutdown()`, every method raises `RuntimeError`, `hangup()` does
+    nothing and `is_held()`/`is_muted()` return `False`. Before, they used
+    calls the SDK had freed.
+  - New `Call.is_ended()`.
+  - Every event about a call carries the same `Call` object, the one
+    `account.call()` returned, instead of a new wrapper each time. An event
+    that arrives after an ended `Call` has been collected has `ev.call` set
+    to `None`.
 
 ### Tests
 
 - `test/sdp_event_test.c` (in `run-integration.sh`): both SDP bodies on an
   outgoing and an incoming call, and the reason for each refused offer.
+- `bindings/python/ci/call_lifetime_check.py`, run on every wheel by
+  `pypi.yml`: every `Call` method after the call has ended, ten calls dropped
+  and collected, a call cut off by `shutdown()`, and a restart. Run under
+  ASan, the old binding hits a heap-use-after-free in `hangup()`.
 - `test/interop/pbx_check.c`: through the test/interop Asterisk or
   FreeSWITCH, per-call headers, the RINGING reason, Opus mode and packet
   time on an echo call, the SDP event, and ICE.

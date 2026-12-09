@@ -198,6 +198,12 @@ jobs:
       - name: Init
         run: python src/bindings/python/ci/init_check.py
 
+      # Calls that end, calls dropped, a call cut off by shutdown(): a Call
+      # stays safe to use through all of them. Placed to two SIP peers the
+      # script runs itself, on the runner's own IPv4.
+      - name: Call lifetime
+        run: python src/bindings/python/ci/call_lifetime_check.py
+
   publish:
     needs: test
     if: github.event_name == 'push'

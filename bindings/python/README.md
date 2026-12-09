@@ -171,4 +171,10 @@ def _(ev):
     print(f"MOS={ev.mos_lq:.2f}  RTT={ev.rtt_ms:.0f}ms  loss={ev.loss_pct:.1f}%")
 ```
 
+Every event about a call carries the same `Call` object: the one
+`account.call()` returned, or `ev.call` of `incoming_call`. It stays safe to
+use after the call has ended. Then `hangup()` does nothing, `info()`,
+`stats()`, `record_stop()`, `is_held()` and `is_muted()` go on working, and
+the other methods raise `medut.CallEndedError`. `call.is_ended()` says which.
+
 ---

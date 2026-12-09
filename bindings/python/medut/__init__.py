@@ -29,6 +29,7 @@ import queue
 import signal
 import sys
 import threading
+import weakref
 from typing import Callable, Optional
 
 from ._loader import ffi, lib
@@ -86,6 +87,11 @@ _event_q             = queue.SimpleQueue()
 _dispatcher: Optional[threading.Thread] = None
 _stop_evt            = threading.Event()
 _cdata_keepalive: list = []          # keep C char[] / struct refs alive
+# One Call per native call, so the Call an app placed or answered is the one
+# every event about it carries.  Ended calls are held weakly: see Call.
+_calls_lock          = threading.Lock()
+_live_calls: dict    = {}            # int(handle) → Call, until it ends
+_ended_calls: dict   = {}            # int(handle) → weakref to an ended Call
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -107,6 +113,93 @@ def _str_array(arr) -> list:
 def _check(rc, what):
     if rc != 0:
         raise RuntimeError(f"Medut.{what} failed (code {rc}): {strerror(rc)}")
+
+
+class CallEndedError(RuntimeError):
+    """An operation that needs a live call, on one that has ended."""
+
+
+class _Gate:
+    """Lets Call operations into the C SDK only while it runs.
+
+    medut_shutdown() frees every call, so shutdown() closes the gate first:
+    it waits for the operations already inside, and later ones are refused.
+    Each start of the SDK is a new generation; a Call works only in its own.
+    """
+
+    def __init__(self):
+        self._cond = threading.Condition()
+        self._inside = 0
+        self._open = False
+        self.generation = 0
+
+    def open(self):
+        with self._cond:
+            self.generation += 1
+            self._open = True
+
+    def close(self):
+        with self._cond:
+            self._open = False
+            while self._inside:
+                self._cond.wait()
+
+    def current(self, generation) -> bool:
+        return self._open and generation == self.generation
+
+    def enter(self, generation) -> bool:
+        with self._cond:
+            if not self.current(generation):
+                return False
+            self._inside += 1
+            return True
+
+    def leave(self):
+        with self._cond:
+            self._inside -= 1
+            if not self._inside:
+                self._cond.notify_all()
+
+
+_gate = _Gate()
+
+
+def _handle_key(handle) -> int:
+    return int(ffi.cast("uintptr_t", handle))
+
+
+def _ended_call_locked(key) -> Optional["Call"]:
+    ref = _ended_calls.get(key)
+    call = ref() if ref is not None else None
+    if ref is not None and call is None:
+        del _ended_calls[key]
+    return call
+
+
+def _track_call_locked(handle) -> "Call":
+    """The Call for a handle that is valid now (an event is delivering it,
+    or C has just returned it), made and tracked on first sight.  Caller
+    holds _calls_lock."""
+    key = _handle_key(handle)
+    call = _live_calls.get(key) or _ended_call_locked(key)
+    if call is None:
+        call = Call(handle)
+        _live_calls[key] = call
+    return call
+
+
+def _track_call(handle) -> "Call":
+    with _calls_lock:
+        return _track_call_locked(handle)
+
+
+def _find_call(handle) -> Optional["Call"]:
+    """Lookup only.  An event queued behind a call's terminal one can name a
+    call whose Call is gone, and the native call with it, so this never makes
+    a Call: that one would point at freed memory."""
+    key = _handle_key(handle)
+    with _calls_lock:
+        return _live_calls.get(key) or _ended_call_locked(key)
 
 
 def _ensure_init():
@@ -148,8 +241,12 @@ def _ensure_init():
                 setattr(cfg, key, val)
         cfg.event_cb       = _global_event_cb
         cfg.event_userdata = ffi.NULL
+        # Owned: a call's terminal event holds the native call's last
+        # reference, and its Call keeps it (Call._end).
+        cfg.deliver_owned_events = True
         _cdata_keepalive.append(cfg)  # C may hold pointers into this struct
         _check(lib.medut_init(cfg), "init")
+        _gate.open()
         _init_done = True
 
 
@@ -238,8 +335,24 @@ def _list_audio_devices(fn) -> list:
 
 @ffi.callback("void(const medut_event_t *, void *)")
 def _global_event_cb(ev_ptr, _userdata):
+    # Events are delivered owned (cfg.deliver_owned_events) and released
+    # here once copied, all but a call's terminal CALL_STATE, which its Call
+    # keeps.
+    kept = False
+    try:
+        kept = _on_event(ev_ptr)
+    except Exception:
+        pass  # never let Python exceptions escape into C
+    finally:
+        if not kept:
+            lib.medut_event_release(ev_ptr)
+
+
+def _on_event(ev_ptr) -> bool:
+    """Queue the event for the dispatcher; True when a Call kept it."""
     ev  = ev_ptr[0]
     typ = ev.type
+    kept = False
 
     try:
         # Index by the C enum value, so "reconnecting" sits at 5 where the
@@ -285,6 +398,7 @@ def _global_event_cb(ev_ptr, _userdata):
         elif typ == 3:  # CALL_STATE
             acct_handle = ev.u.call_state.account
             call_handle = ev.u.call_state.call
+            terminal    = ev.u.call_state.state >= 4  # ended/cancelled/failed
             obj = CallStateEvent(
                 call=None,
                 state  = _CALL_STATES[ev.u.call_state.state],
@@ -411,11 +525,20 @@ def _global_event_cb(ev_ptr, _userdata):
             )
 
         else:
-            return
+            return False
 
-        # Attach Call wrapper
+        # Attach the Call.  Only an event that starts a call (an incoming
+        # one, a live state) makes one; the others look it up.
         if call_handle != ffi.NULL and hasattr(obj, "call"):
-            obj.call = Call(call_handle)
+            if typ == 3 and terminal:
+                obj.call = _find_call(call_handle)
+                if obj.call is None:  # a call this binding never saw start
+                    obj.call = Call(call_handle)
+                kept = obj.call._end(ev_ptr)
+            elif typ == 2 or typ == 3:
+                obj.call = _track_call(call_handle)
+            else:
+                obj.call = _find_call(call_handle)
 
         # Attach account reference (dynamic attribute — dataclasses allow it)
         if acct_handle != ffi.NULL:
@@ -427,6 +550,7 @@ def _global_event_cb(ev_ptr, _userdata):
 
     except Exception:
         pass  # never let Python exceptions escape into C
+    return kept
 
 
 # ── Event dispatcher ──────────────────────────────────────────────────────────
@@ -466,6 +590,9 @@ def _dispatcher_loop():
         if obj is None:
             break
         _dispatch_event(obj)
+        # Don't pin the last event (and an ended Call with it) until the next
+        # one arrives.
+        obj = None
 
 
 # ── Public API ────────────────────────────────────────────────────────────────
@@ -631,6 +758,9 @@ def shutdown():
     with _init_lock:
         if not _init_done:
             return
+        # medut_shutdown() frees every call: let the Call operations already
+        # running finish, and refuse the rest from here on.
+        _gate.close()
         with _accounts_lock:
             accs = list(_accounts)
         for acc in accs:
@@ -639,6 +769,14 @@ def shutdown():
             except Exception:
                 pass
         lib.medut_shutdown()
+        # Calls still live were freed without a terminal event.  Ended ones
+        # keep their events, which are safe to release after shutdown.
+        with _calls_lock:
+            live = list(_live_calls.values())
+            _live_calls.clear()
+            _ended_calls.clear()
+        for call in live:
+            call._ended = True
         _init_done = False
 
 
@@ -1054,36 +1192,105 @@ def pcap_stop():
 # ── Call ──────────────────────────────────────────────────────────────────────
 
 class Call:
-    """Wrapper around a medut_call_handle_t.
+    """A call, incoming or outgoing.
 
-    Obtained from sdk.call(...), account.call(...), or ev.call in a handler.
+    Obtained from sdk.call(...), account.call(...), or ev.call in a handler:
+    every event about a call carries the same Call object.
+
+    Safe to keep for as long as you hold it, including after it has ended:
+    an ended Call keeps the call's terminal event, which owns the native
+    call, until the Call is garbage-collected.  Don't keep ended calls
+    around in bulk; keep what you need from info().
+
+    Once the call has ended, operations raise CallEndedError, except
+    hangup(), which then does nothing, and info(), stats(), record_stop(),
+    is_held() and is_muted(), which go on working.  After shutdown() they
+    raise RuntimeError, hangup() does nothing and the is_*() read False.
     """
 
     def __init__(self, handle):
         self._h          = handle
+        self._gen        = _gate.generation
+        self._ended      = False
+        self._terminal: Optional[weakref.finalize] = None
         self._poll_stop  = threading.Event()
         self._poll_thread: Optional[threading.Thread] = None
 
+    def _end(self, ev_ptr) -> bool:
+        """The call's terminal event: keep it while this Call exists, so the
+        native call it owns, and the handle, stay valid.  Returns whether
+        the event was kept (and so must not be released now)."""
+        key = _handle_key(self._h)
+        with _calls_lock:
+            self._ended = True
+            if self._terminal is not None:  # one terminal event per call
+                return False
+            self._terminal = weakref.finalize(self, lib.medut_event_release,
+                                              ev_ptr)
+            if _live_calls.get(key) is self:
+                del _live_calls[key]
+            for k in [k for k, r in _ended_calls.items() if r() is None]:
+                del _ended_calls[k]
+            _ended_calls[key] = weakref.ref(self)
+        return True
+
+    def _op(self, what: str, fn, allow_ended: bool = False):
+        """Run fn(handle) while the SDK cannot shut down under it."""
+        if not _gate.enter(self._gen):
+            raise RuntimeError(f"Medut.{what} failed: the SDK is not "
+                               "running (it shut down after this call began)")
+        try:
+            if self._ended and not allow_ended:
+                raise CallEndedError(f"Medut.{what} failed: the call has ended")
+            return fn(self._h)
+        finally:
+            _gate.leave()
+
+    def _do(self, what: str, cfn, *args):
+        """cfn(handle, *args), raising on an error code."""
+        self._op(what, lambda h: _check(cfn(h, *args), what))
+
+    def _read(self, cfn) -> bool:
+        """A yes/no getter: False once the SDK has shut down."""
+        if not _gate.enter(self._gen):
+            return False
+        try:
+            return bool(cfn(self._h))
+        finally:
+            _gate.leave()
+
+    def is_ended(self) -> bool:
+        """Whether the call has ended (or the SDK has shut down since)."""
+        return self._ended or not _gate.current(self._gen)
+
     def answer(self):
-        _check(lib.medut_call_answer(self._h), "answer")
+        self._do("answer", lib.medut_call_answer)
 
     def hangup(self):
-        lib.medut_call_hangup(self._h)
+        """End the call: BYE, or CANCEL while it is being set up.  Does
+        nothing once it has ended, or after shutdown()."""
+        if not _gate.enter(self._gen):
+            return
+        try:
+            if not self._ended:
+                lib.medut_call_hangup(self._h)
+        finally:
+            _gate.leave()
 
     def hold(self):
-        _check(lib.medut_call_hold(self._h), "hold")
+        self._do("hold", lib.medut_call_hold)
 
     def resume(self):
-        _check(lib.medut_call_resume(self._h), "resume")
+        self._do("resume", lib.medut_call_resume)
 
     def is_held(self) -> bool:
-        return bool(lib.medut_call_is_held(self._h))
+        return self._read(lib.medut_call_is_held)
 
     def send_dtmf(self, digit: str):
-        _check(lib.medut_call_send_dtmf(self._h, digit.encode()), "send_dtmf")
+        self._do("send_dtmf", lib.medut_call_send_dtmf, digit.encode())
 
     def transfer(self, uri: str):
-        _check(lib.medut_call_transfer(self._h, uri.encode()), "transfer")
+        self._do("transfer", lib.medut_call_transfer, uri.encode())
 
     def transfer_accept(self) -> "Call":
         """Follow an incoming REFER; returns the new Call to the target.
@@ -1100,9 +1307,15 @@ class Call:
         The original call stays up; end it when the new one connects.
         """
         out = ffi.new("medut_call_handle_t *")
-        _check(lib.medut_call_transfer_accept(self._h, out),
-               "transfer_accept")
-        return Call(out[0])
+
+        def accept(h):
+            # Under _calls_lock, so no event about the new call is handled
+            # (and its terminal one cannot free it) before it is tracked.
+            with _calls_lock:
+                _check(lib.medut_call_transfer_accept(h, out),
+                       "transfer_accept")
+                return _track_call_locked(out[0])
+        return self._op("transfer_accept", accept)
 
     def transfer_reject(self, scode: int = 603, reason: str = "Declined"):
         """Refuse an incoming REFER, leaving this call up.
@@ -1110,9 +1323,8 @@ class Call:
         ``scode`` is the SIP status the transferor is told, 400-699; 603
         Decline is the usual "the user said no", 486 for busy.
         """
-        _check(lib.medut_call_transfer_reject(self._h, scode,
-                                                reason.encode()),
-               "transfer_reject")
+        self._do("transfer_reject", lib.medut_call_transfer_reject, scode,
+                 reason.encode())
 
     def info(self) -> dict:
         """Return the call's metadata: peer, URIs, direction, duration.
@@ -1121,7 +1333,9 @@ class Call:
         to call at any point in the call's life, including after it ends.
         """
         i = ffi.new("medut_call_info_t *")
-        _check(lib.medut_call_get_info(self._h, i), "get_info")
+        self._op("get_info",
+                 lambda h: _check(lib.medut_call_get_info(h, i), "get_info"),
+                 allow_ended=True)
         _TRANSPORTS = ("udp", "tcp", "tls", "ws", "wss")
         _STATES     = ("calling", "ringing", "established", "held",
                        "ended", "cancelled", "failed")
@@ -1148,16 +1362,16 @@ class Call:
         }
 
     def mute(self, muted: bool = True):
-        lib.medut_audio_mute(self._h, muted)
+        self._op("mute", lambda h: lib.medut_audio_mute(h, muted))
 
     def is_muted(self) -> bool:
-        return bool(lib.medut_audio_is_muted(self._h))
+        return self._read(lib.medut_audio_is_muted)
 
     def mute_rx(self, muted: bool = True):
-        lib.medut_audio_mute_rx(self._h, muted)
+        self._op("mute_rx", lambda h: lib.medut_audio_mute_rx(h, muted))
 
     def set_dscp_rtp(self, dscp: int):
-        _check(lib.medut_call_set_dscp_rtp(self._h, dscp), "set_dscp_rtp")
+        self._do("set_dscp_rtp", lib.medut_call_set_dscp_rtp, dscp)
 
     def set_rtp_timeout(self, seconds: int):
         """End this call after *seconds* with no inbound RTP; 0 = never.
@@ -1165,8 +1379,7 @@ class Call:
         Per-call override of configure(rtp_timeout_s=...).  Only sendrecv
         streams are checked, so a held call is never torn down by it.
         """
-        _check(lib.medut_call_set_rtp_timeout(self._h, seconds),
-               "set_rtp_timeout")
+        self._do("set_rtp_timeout", lib.medut_call_set_rtp_timeout, seconds)
 
     def set_bitrate(self, bitrate_bps: int):
         """Set the audio encoder bitrate; 0 restores the negotiated rate.
@@ -1176,21 +1389,17 @@ class Call:
         With configure(adaptive_bitrate=True) the controller will override
         this on its next decision.
         """
-        _check(lib.medut_call_set_bitrate(self._h, bitrate_bps),
-               "set_bitrate")
+        self._do("set_bitrate", lib.medut_call_set_bitrate, bitrate_bps)
 
     def stats(self) -> CallStats:
         """Return a fresh CallStats snapshot (synchronous, one-shot)."""
-        s = ffi.new("medut_ev_media_stats_t *")
-        lib.medut_call_get_stats(self._h, s)
-        cs = CallStats()
-        cs._update(_raw_stats_to_event(s[0]))
-        return cs
+        return self.fetch_stats(CallStats())
 
     def fetch_stats(self, target: CallStats) -> CallStats:
         """Update *target* in-place with the current stats and return it."""
         s = ffi.new("medut_ev_media_stats_t *")
-        lib.medut_call_get_stats(self._h, s)
+        self._op("get_stats", lambda h: lib.medut_call_get_stats(h, s),
+                 allow_ended=True)
         target._update(_raw_stats_to_event(s[0]))
         return target
 
@@ -1207,7 +1416,10 @@ class Call:
 
         def _loop():
             while not self._poll_stop.wait(interval):
-                self.fetch_stats(stats)
+                try:
+                    self.fetch_stats(stats)
+                except RuntimeError:
+                    break  # the SDK shut down
                 try:
                     on_update(stats)
                 except Exception:
@@ -1224,14 +1436,16 @@ class Call:
 
     def record_start(self, path: str):
         """Record mixed call audio (RX+TX) to a WAV file."""
-        _check(lib.medut_call_record_start(self._h, path.encode()), "record_start")
+        self._do("record_start", lib.medut_call_record_start, path.encode())
 
     def record_stop(self):
         """Stop recording and finalize WAV headers."""
-        lib.medut_call_record_stop(self._h)
+        self._op("record_stop", lib.medut_call_record_stop, allow_ended=True)
 
     @property
     def handle(self):
+        """The native medut_call_handle_t.  Valid while this Call exists and
+        the SDK that made it runs; don't keep it apart from the Call."""
         return self._h
 
 
@@ -1263,8 +1477,12 @@ class Account:
     def call(self, uri: str) -> Call:
         """Place an outbound call to a full SIP URI."""
         ch = ffi.new("medut_call_handle_t *")
-        _check(lib.medut_call_invite(self._h, uri.encode(), ch), "call_invite")
-        return Call(ch[0])
+        # Under _calls_lock, so no event about the new call is handled (and
+        # its terminal one cannot free it) before it is tracked.
+        with _calls_lock:
+            _check(lib.medut_call_invite(self._h, uri.encode(), ch),
+                   "call_invite")
+            return _track_call_locked(ch[0])
 
     def send_message(self, to: str, body: str, content_type: str = "text/plain"):
         _check(
@@ -1373,7 +1591,7 @@ __all__ = [
     "network_set_interface_handle", "network_clear_interface_handle",
     "network_set_handover_policy", "network_local_addr", "network_is_up",
     # Classes
-    "Account", "Call", "CallStats",
+    "Account", "Call", "CallStats", "CallEndedError",
     # Event dataclasses
     "RegStateEvent", "IncomingCallEvent", "CallStateEvent", "CallDtmfEvent",
     "SdpNegotiationEvent", "SipTraceEvent", "MediaStatsEvent", "LogEvent",
