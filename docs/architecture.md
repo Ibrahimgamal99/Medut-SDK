@@ -178,7 +178,7 @@ the stack link the archive.
 |---|---|
 | `test/unit/` | Pure unit tests; several compile one `src/` file against libre only (the jitter buffer, burst concealment, ICE, WebSocket pinning, adaptation). `make -C test/unit test`. |
 | `test/run-integration.sh` | The library end to end, offline: the plug-in contract, registration recovery, push params on the wire, re-init, threading. |
-| `test/interop/` | Asterisk and FreeSWITCH in Docker, every transport and media encryption, with `tc netem` sidecars. |
+| `test/interop/` | Asterisk and FreeSWITCH in Docker, every transport and media encryption, with `tc netem` sidecars. `pbx_check.c` calls through either one. |
 | `tools/ab/` | The same echo call on two builds under the same network impairment, counterbalanced: setup time, time to audio, MOS, loss, jitter, concealment, tone purity. |
 
 ---

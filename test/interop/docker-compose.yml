@@ -11,6 +11,9 @@
 #
 # Each PBX has a netem sidecar in its network namespace; tools/ab/run-ab.sh
 # applies loss / jitter / delay there with `tc`.
+#
+# test/interop/pbx_check.c places calls through either PBX (per-call headers,
+# RINGING, Opus mode and ptime, ICE); its header says how to build and run it.
 name: medut-interop
 
 networks:
