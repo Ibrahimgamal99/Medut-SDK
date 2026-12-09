@@ -1,0 +1,107 @@
+name: iOS Swift check
+
+# Compiles the Swift side of the SDK, which no other workflow does:
+# build-mobile.yml builds Medut.xcframework (the C core) but never compiles
+# MedutKit or the Flutter plugin's iOS classes.
+#
+#   MedutKit     the Swift SDK (bindings/swift, the same sources the plugin's
+#                pod compiles), against the committed Medut.xcframework
+#   example app  the Flutter plugin's iOS side (MedutPlugin.swift and the
+#                Pigeon glue) and the example app, through the pod, without
+#                signing
+#
+# It runs when a push or pull request touches the Swift sources, the
+# framework, the Pigeon definitions or this file, and on demand:
+#   gh workflow run ios-check.yml
+# After build-mobile.yml commits a new framework, run it by hand: a commit
+# pushed with the workflow token does not start other workflows.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "bindings/flutter/ios/**"
+      - "bindings/swift/**"
+      - "bindings/flutter/pigeons/**"
+      - "bindings/flutter/example/ios/**"
+      - ".github/workflows/ios-check.yml"
+  pull_request:
+    paths:
+      - "bindings/flutter/ios/**"
+      - "bindings/swift/**"
+      - "bindings/flutter/pigeons/**"
+      - "bindings/flutter/example/ios/**"
+      - ".github/workflows/ios-check.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    runs-on: macos-15
+    name: iOS · MedutKit + example app
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+
+      # A slice missing its binary, header or module map is a broken commit,
+      # not something to build against.
+      - name: Assert the prebuilt core is committed
+        run: |
+          for slice in ios-arm64 ios-arm64_x86_64-simulator; do
+            fw=bindings/flutter/ios/Frameworks/Medut.xcframework/$slice/Medut.framework
+            test -f "$fw/Medut"
+            test -f "$fw/Headers/medut.h"
+            test -f "$fw/Modules/module.modulemap"
+          done
+          # The framework's header must be the one in include/: MedutKit is
+          # written against include/medut.h, and a framework from an older
+          # build fails to compile against it in confusing ways.
+          if ! cmp -s include/medut.h \
+              bindings/flutter/ios/Frameworks/Medut.xcframework/ios-arm64/Medut.framework/Headers/medut.h; then
+            echo "::error::Medut.xcframework's medut.h differs from include/medut.h; run build-mobile.yml first"
+            exit 1
+          fi
+
+      # Flutter's own plugins ship Swift 6.1 syntax, which an older Xcode
+      # rejects.  Take the newest stable Xcode and stop early if its Swift is
+      # older than 6.1.
+      - name: Select Xcode (Swift 6.1 or later)
+        run: |
+          stable() { grep -v -i -E 'beta|release_candidate|_rc'; }
+          XC=$(ls -d /Applications/Xcode_*.app | stable | sort -V | tail -1)
+          sudo xcode-select -s "$XC"
+          xcodebuild -version
+          SV=$(xcrun swift -version 2>&1 | sed -n 's/.*Swift version \([0-9]*\.[0-9]*\).*/\1/p' | head -1)
+          echo "Swift $SV from $XC"
+          if [ "$(printf '%s\n6.1\n' "$SV" | sort -V | head -1)" != "6.1" ]; then
+            echo "::error::Swift $SV is older than 6.1"
+            exit 1
+          fi
+
+      # The Swift SDK on its own first, so an API mismatch in MedutKit shows
+      # up as a plain compiler error rather than inside a pod build.
+      - name: Compile MedutKit (iOS Simulator)
+        working-directory: bindings/swift
+        run: |
+          xcodebuild build -quiet \
+            -scheme MedutKit \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/MedutKit-dd" \
+            CODE_SIGNING_ALLOWED=NO
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      # pod install vendors the committed framework; nothing is signed.
+      - name: Build example app (no codesign)
+        working-directory: bindings/flutter/example
+        run: |
+          flutter pub get
+          flutter build ios --debug --no-codesign
