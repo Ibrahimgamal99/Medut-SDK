@@ -23,6 +23,7 @@ Medut — simple, flat Python SDK for SIP/RTP.
     sdk.run()
 """
 
+import atexit
 import logging
 import queue
 import signal
@@ -606,6 +607,30 @@ def run():
         if _dispatcher.is_alive():
             _dispatcher.join(timeout=0.3)
 
+        shutdown()
+
+
+def stop():
+    """Signal run() to finish cleanly. Safe to call from any thread or handler."""
+    _stop_evt.set()
+
+
+def shutdown():
+    """Destroy every account and shut the C SDK down.
+
+    run() does this when it returns, and the interpreter does it at exit, so a
+    script only needs it to stop the SDK earlier.  Calling it again does
+    nothing; any later SDK call starts the SDK again.
+
+    The exit-time call matters: the SDK runs threads of its own (the SIP stack,
+    PulseAudio's main loop), and a script that never called run() used to leave
+    them running while the interpreter unloaded the library under them, which
+    crashed at exit.
+    """
+    global _init_done
+    with _init_lock:
+        if not _init_done:
+            return
         with _accounts_lock:
             accs = list(_accounts)
         for acc in accs:
@@ -613,14 +638,13 @@ def run():
                 acc.destroy()
             except Exception:
                 pass
+        lib.medut_shutdown()
+        _init_done = False
 
-        if _init_done:
-            lib.medut_shutdown()
 
-
-def stop():
-    """Signal run() to finish cleanly. Safe to call from any thread or handler."""
-    _stop_evt.set()
+# atexit runs before the interpreter tears its modules down, so the library is
+# still loaded here.
+atexit.register(shutdown)
 
 
 def create_account(uri: str, password: str,
@@ -1332,7 +1356,7 @@ class Account:
 
 __all__ = [
     # Core API
-    "configure", "create_account", "call", "on", "run", "stop",
+    "configure", "create_account", "call", "on", "run", "stop", "shutdown",
     "version", "strerror",
     # Audio
     "list_input_devices", "list_output_devices",

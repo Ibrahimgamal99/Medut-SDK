@@ -62,6 +62,13 @@ Ported from the sibling echo-sdk tree (its work from 2026-11-20 to
 
 ### Fixes
 
+- **Python: a script that never called `run()` crashed at exit.** The first
+  SDK call starts the SDK, but only `run()` shut it down, so at exit cffi
+  unloaded `medut.so` while PulseAudio's main loop and the SIP stack were
+  still running in it (SIGSEGV in a PulseAudio callback). The new
+  `medut.shutdown()` destroys the accounts and shuts the SDK down. `run()`
+  ends with it, and it is registered with `atexit`. Calling it twice is
+  harmless, and a later SDK call starts the SDK again.
 - **Second init/shutdown cycle crash (Windows x64 smoke test).** libre patch
   AC: `sipreg` `request()` drops a REGISTER still in flight before it sends
   the next one. An un-REGISTER sent while a REGISTER to a silent registrar

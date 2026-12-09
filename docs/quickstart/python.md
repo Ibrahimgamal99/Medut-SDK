@@ -357,6 +357,7 @@ sdk.call(target, account=None)  # place outbound call; auto-resolves single acco
 sdk.on(name)                    # decorator to register event handler
 sdk.run()                       # block until sdk.stop() or Ctrl-C
 sdk.stop()                      # signal run() to exit cleanly
+sdk.shutdown()                  # destroy accounts, stop the SDK (run() and exit do it too)
 sdk.version()                   # SDK version string
 ```
 
