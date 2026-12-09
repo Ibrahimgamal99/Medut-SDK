@@ -40,6 +40,11 @@ All notable changes to Medut are documented here.
     `account.call()` returned, instead of a new wrapper each time. An event
     that arrives after an ended `Call` has been collected has `ev.call` set
     to `None`.
+- **Python: a second `run()` delivers events.** The dispatcher of a
+  `run()` could quit on its stop flag and leave its stop marker in the
+  queue. The dispatcher of the next `run()` in the process then read that
+  marker first and quit at once, so no handler ran again (in 2 of 8 runs of
+  the check below). Each `run()` now has a marker of its own.
 - **`medut.h` says how long a handle is valid**, under "Opaque handles"; see
   also `docs/api/calls.md`.
 

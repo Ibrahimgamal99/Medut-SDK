@@ -581,14 +581,22 @@ def _dispatch_event(obj):
                 _log.exception("Medut handler %r raised", h)
 
 
-def _dispatcher_loop():
+class _StopToken:
+    """Ends the dispatcher of one run().  Each run() has its own: one that
+    quit on _stop_evt leaves its token in the queue, and the dispatcher of
+    the next run() must not take it for its own and quit at once."""
+
+
+def _dispatcher_loop(token):
     while not _stop_evt.is_set():
         try:
             obj = _event_q.get(timeout=0.1)
         except queue.Empty:
             continue
-        if obj is None:
+        if obj is token:
             break
+        if isinstance(obj, _StopToken):
+            continue  # an earlier run()'s
         _dispatch_event(obj)
         # Don't pin the last event (and an ended Call with it) until the next
         # one arrives.
@@ -711,8 +719,10 @@ def run():
         raise RuntimeError("medut.run() called with no @sdk.on() handlers registered")
 
     _stop_evt.clear()
+    token = _StopToken()
     _dispatcher = threading.Thread(
-        target=_dispatcher_loop, name="Medut-dispatcher", daemon=True)
+        target=_dispatcher_loop, args=(token,), name="Medut-dispatcher",
+        daemon=True)
     _dispatcher.start()
 
     old_sigint = signal.getsignal(signal.SIGINT)
@@ -730,7 +740,7 @@ def run():
             signal.signal(signal.SIGINT, old_sigint)
 
         # Wake the dispatcher so it can exit the get() block
-        _event_q.put(None)
+        _event_q.put(token)
         if _dispatcher.is_alive():
             _dispatcher.join(timeout=0.3)
 
