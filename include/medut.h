@@ -37,7 +37,7 @@ extern "C" {
 /* ── Version ─────────────────────────────────────────────────────────────── */
 
 #define MEDUT_VERSION_MAJOR 2
-#define MEDUT_VERSION_MINOR 1
+#define MEDUT_VERSION_MINOR 2
 #define MEDUT_VERSION_PATCH 0
 
 MEDUT_EXPORT const char *medut_version(void);

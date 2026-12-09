@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.2.0 — 2026-12-09
+
+Added:
+
+- iOS: `MedutCallKit.updateCallerName(_:name:)` in MedutKit, the plugin's
+  Swift SDK, shows the app's own name for a call in the system call UI.
+  `CallKitOptions.unknownCallerName` replaces "Incoming call" for a push
+  that names no caller.
+
+Fixed:
+
+- `SdpNegotiationEvent.localSdp` and `remoteSdp` carry the SDP; they have
+  been empty since 2.0.0.
+- An incoming offer refused for "no common media" says why in the call's
+  `CallStateEvent` reason. Before, every such refusal read "...the peer
+  requires encrypted media". See
+  [docs/CHANGELOG.md](../../docs/CHANGELOG.md).
+
 ## 2.1.0 — 2026-12-08
 
 Added:

@@ -4,7 +4,11 @@ All notable changes to Medut are documented here.
 
 ---
 
-## [Unreleased]
+## [2.2.0] — 2026-12-09
+
+The SDP negotiation event carries the SDP again, a refused incoming offer
+says why, a Python `Call` stays safe to use after its call has ended, and
+on iOS an app can name the caller in the system call UI.
 
 ### Features
 

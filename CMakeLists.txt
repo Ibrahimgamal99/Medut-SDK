@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.19)
-project(medut VERSION 2.1.0 LANGUAGES C)
+project(medut VERSION 2.2.0 LANGUAGES C)
 
 include(ExternalProject)
 
@@ -42,7 +42,7 @@ endif()
 
 if(MEDUT_SRC_MODE)
   cmake_minimum_required(VERSION 3.19)
-  project(medut_core VERSION 2.1.0 LANGUAGES C)
+  project(medut_core VERSION 2.2.0 LANGUAGES C)
 
   set(MEDUT_SYSROOT "" CACHE PATH "Path to installed re + opus headers")
 

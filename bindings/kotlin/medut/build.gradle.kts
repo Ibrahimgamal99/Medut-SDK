@@ -13,7 +13,7 @@ val jniLibsDir: String = (findProperty("medut.jniLibsDir") as String?)
 val medutInclude: String = rootDir.resolve("../../include").canonicalPath
 
 group = "dev.medut"
-version = "2.1.0"
+version = "2.2.0"
 
 android {
     namespace = "dev.medut"

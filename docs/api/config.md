@@ -52,7 +52,7 @@ server_url = "wss://pbx.example.com:8089/ws"
 | `client_key` | `const char *` | NULL | Client private key PEM path. |
 | `verify_server` | `bool` | true | Verify server certificate (SIP/WSS over TLS and `turns:` TURN servers). An account's `verify_tls` / `verify_tls_set` overrides it for SIP and WSS. |
 | `sni_hostname` | `const char *` | NULL | SNI override (for reverse proxy). NULL = derive from URL. |
-| `user_agent` | `const char *` | NULL | `User-Agent` (and `Server`) header value. NULL or empty: `Medut/<version>`, e.g. `Medut/2.1.0`. |
+| `user_agent` | `const char *` | NULL | `User-Agent` (and `Server`) header value. NULL or empty: `Medut/<version>`, e.g. `Medut/2.2.0`. |
 
 ### WebSocket-specific
 

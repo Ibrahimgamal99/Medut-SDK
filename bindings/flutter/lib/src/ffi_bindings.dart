@@ -3836,7 +3836,7 @@ final class medut_call_info_t extends ffi.Struct {
 
 const int MEDUT_VERSION_MAJOR = 2;
 
-const int MEDUT_VERSION_MINOR = 1;
+const int MEDUT_VERSION_MINOR = 2;
 
 const int MEDUT_VERSION_PATCH = 0;
 

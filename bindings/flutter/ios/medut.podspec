@@ -11,7 +11,7 @@
 #
 Pod::Spec.new do |s|
   s.name             = 'medut'
-  s.version          = '2.1.0'
+  s.version          = '2.2.0'
   s.summary          = 'SIP softphone SDK for Flutter (Medut stack on libre).'
   s.description      = <<-DESC
 UDP/TCP/TLS/WS/WSS SIP registration, calls, codec control, reconnection and
